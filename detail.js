@@ -11,11 +11,27 @@
   var armTimer = null;
   var showSrc = false;       // "Show slide sources" switch: Slide n / Desc n tags and the labels under the banners; off by default, remembered in settings
 
-  var NOT_READ = 'Not read yet. Press "Analyze Banners & Description with AI" in the side panel.';
+  var NOT_READ = 'Not read yet. Press "✨ Analyze with AI" at the top of this page.';
+  var AI_FROM_WEB_MIN = '1.0.1';   // first extension version whose bridge passes Analyze through
+  var aiBusy = false;
+  var aiNote = null;               // {kind: 'busy' | 'err' | 'done', text} shown under the fact cards
 
   var NO_PDESC = 'Not captured yet. Run the AI reading again in the side panel, or use Edit to type it.';
 
   function aiOf(r) { return r.ai || null; }
+
+  // Some saves picked up the shop button's caption ("View Shop", "Kunjungi Toko") instead of the shop name; treat those as empty.
+  function realShopName(n) {
+    n = String(n || '').replace(/\s+/g, ' ').trim();
+    return /^(view shop|visit shop|kunjungi toko|lihat toko|shop|toko)$/i.test(n) ? '' : n;
+  }
+  var NETTO_UNITS = ['ml', 'g', 'kg', 'l', 'oz', 'fl oz'];
+  function numIn(t) {               // "4,5" -> 4.5 ; "Rp 58.750" -> 58750 (price uses digits only)
+    var v = parseFloat(String(t || '').replace(',', '.').replace(/[^\d.]/g, ''));
+    return isFinite(v) && v > 0 ? v : null;
+  }
+  function draftNetto(d) { var v = numIn(d.nettoVal); return v ? { value: v, unit: d.nettoUnit, text: String(Math.round(v * 100) / 100) + ' ' + d.nettoUnit } : null; }
+  function draftPrice(d) { var v = parseInt(String(d.price || '').replace(/\D/g, ''), 10); return v > 0 ? v : null; }
 
   // ---------- the working copy used by Edit ----------
   function makeDraft(p) {
@@ -30,6 +46,10 @@
       texture: ai.texture || '', finish: ai.finish || '', skin: ai.targetSkin || '',
       shades: (r.variants || []).slice(),
       notes: p.notes || '',
+      nettoVal: r.netto && r.netto.value ? String(r.netto.value) : '',
+      nettoUnit: r.netto && NETTO_UNITS.indexOf(r.netto.unit) >= 0 ? r.netto.unit : 'ml',
+      price: r.price ? String(r.price) : '',
+      shop: realShopName(r.shopName), official: !!r.isOfficial,
       removed: {}          // picture ids (PDP.imgKey) of banner slides marked for removal; applied on Save changes
     };
   }
@@ -52,13 +72,20 @@
         var nt = String(draft.title || '').replace(/\s+/g, ' ').trim(), nb = String(draft.brand || '').replace(/\s+/g, ' ').trim();
         if (nt) rec.title = nt;
         if (nb) rec.brand = nb;
+        // Netto, Price, Shop (website 1.0.1). An empty Netto / Price box removes the value (shows "—").
+        var nn = draftNetto(draft), np = draftPrice(draft);
+        if (nn) rec.netto = nn; else delete rec.netto;
+        if (np) rec.price = np; else delete rec.price;
+        rec.shopName = String(draft.shop || '').replace(/\s+/g, ' ').trim();
+        rec.isOfficial = !!draft.official;
         rec.keyMessage = draft.skm.trim();
         rec.productDescription = draft.pdesc.replace(/[ \t]+/g, ' ').trim();
         rec.variants = shades;
         rec.mainCategory = PDP.cleanMainCategory(draft.main);
         var cat = String(draft.cat || '').replace(/\s+/g, ' ').trim();
         if (cat) { var same = Object.keys(catCounts).filter(function (c) { return c.toLowerCase() === cat.toLowerCase(); })[0]; rec.category = same || cat; }   // an empty box keeps the old category; "lip serum" reuses the existing "Lip Serum"
-        if (rec.ai || anyAi) rec.ai = Object.assign({ audit: [] }, rec.ai || {}, fields);
+        if (rec.ai || anyAi || draft.aiMeta) rec.ai = Object.assign({ audit: [] }, rec.ai || {}, draft.aiMeta || {}, fields);
+        if (draft.aiMeta && draft.aiAudit && draft.aiAudit.length) rec.ai.audit = draft.aiAudit;   // from "Analyze with AI" on the website
         // banner slides removed in Edit (website 1.0.1). Compared by picture id, because the record keeps the Shopee
         // addresses while the page shows the Storage copies. slideTypes and imageCopy stay as they are (keyed by picture id).
         if (Object.keys(removedNow).length) {
@@ -67,7 +94,7 @@
           if (rec.descImages) rec.descImages = rec.descImages.filter(keep);
         }
       }, draft.notes);
-      editing = false; draft = null;
+      editing = false; draft = null; aiNote = null;
       Dash.toast('Changes saved.');
       await refresh();
     } catch (e) {
@@ -182,6 +209,104 @@
   }
 
   // ---------- the page ----------
+  // ---------- "Analyze with AI" on the website (needs extension 1.0.1+; the extension does the Gemini call with its saved key) ----------
+  function hasAi(ai) {
+    return !!(ai && (Dash.items(ai.heroClaims).length || Dash.items(ai.rtb).length || Dash.items(ai.keyIngredients).length || Dash.items(ai.howToUse).length || ai.texture || ai.finish || ai.targetSkin));
+  }
+  async function analyzeOnWeb() {
+    if (aiBusy || !product) return;
+    var r = product.latest;
+    var info = await Dash.extensionInfo();
+    if (!info.installed) {
+      aiNote = { kind: 'err', title: 'Extension not found. ', guide: true,
+        text: 'Analyze needs the Civil War extension (version ' + AI_FROM_WEB_MIN + ' or newer) in this Chrome, with your Gemini key saved in it. Install it, refresh this page and try again.' };
+      draw(); return;
+    }
+    if (!info.inside && Dash.versionOlder(info.version, AI_FROM_WEB_MIN)) {
+      aiNote = { kind: 'err', title: 'Please update your extension. ', guide: true,
+        text: 'You have version ' + (info.version || 'unknown') + '. Analyze from the website needs version ' + AI_FROM_WEB_MIN + ' or newer. Everything else on the website works as usual.' };
+      draw(); return;
+    }
+    var nImg = (r.images || []).length + (r.descImages || []).length;
+    aiBusy = true;
+    aiNote = { kind: 'busy', title: 'Reading the product… ', text: 'The AI reads the saved description and ' + (nImg > 14 ? 'the first 14 of ' + nImg : (nImg ? 'all ' + nImg : 'no')) + ' banner pictures. This takes 20 to 60 seconds. Keep this page open.' };
+    draw();
+    var res;
+    try {
+      res = await Dash.ask({ type: 'PDP_AI_ANALYZE', payload: {
+        title: r.title || '', pageTitle: r.pageTitle || r.title || '', shopName: realShopName(r.shopName), isOfficial: !!r.isOfficial,
+        priceText: r.price ? 'Rp' + Math.round(r.price).toLocaleString('id-ID') : '',
+        shadeCandidates: r.variantsRaw || r.variants || [], brand: r.brand || '', category: r.category || '',
+        mainCategory: PDP.cleanMainCategory(product.main || r.mainCategory || ''), description: r.description || '',
+        images: r.images || [], descImages: r.descImages || [], includeImages: true } });
+    } catch (e) { res = { ok: false, error: String(e && e.message || e) }; }
+    aiBusy = false;
+    if (!res || !res.ok) {
+      aiNote = { kind: 'err', title: 'AI reading failed. ', text: ((res && res.error) || 'No answer from the extension') + (/api key/i.test((res && res.error) || '') ? ' (open the extension side panel › ⚙️ AI Settings)' : '') + '. Nothing was changed.' };
+      draw(); return;
+    }
+    editing = true; draft = makeDraft(product);
+    var got = fillFromAi(draft, res.result || {});
+    draft.aiMeta = { model: res.meta && res.meta.model, analyzedAt: res.meta && res.meta.analyzedAt, imagesSent: res.meta && res.meta.imagesSent, imagesSkipped: res.meta && res.meta.imagesSkipped };
+    draft.aiAudit = (res.result && res.result.audit) || [];
+    aiNote = { kind: 'done', title: 'AI result is ready, not saved yet. ',
+      text: (got.filled.length ? 'Filled: ' + got.filled.join(', ') + '. ' : 'The AI found nothing new to add. ') +
+        (got.kept.length ? 'Kept what was already there: ' + got.kept.join(', ') + '. ' : '') +
+        'Check and fix the text below, then press Save changes. Cancel throws the AI result away.' };
+    draw();
+  }
+  // put the AI answer into the Edit boxes, but only into empty ones (same rule as the side panel: never overwrite what is there)
+  function fillFromAi(d, a) {
+    var filled = [], kept = [];
+    function text(name, prop, val) { if (!val) return; if (String(d[prop] || '').trim()) kept.push(name); else { d[prop] = val; filled.push(name); } }
+    function list(name, prop, val) { var v = Dash.items(val); if (!v.length) return; if (d[prop].length) kept.push(name); else { d[prop] = v; filled.push(name); } }
+    text('Single key message', 'skm', a.singleKeyMessage);
+    text('Product description', 'pdesc', a.productDescription);
+    list('Hero claims', 'claims', a.heroClaims);
+    list('RTB', 'rtb', a.rtb);
+    list('How to use', 'how', a.howToUse);
+    list('Key ingredients', 'ing', a.keyIngredients);
+    text('Texture', 'texture', a.texture);
+    text('Finish', 'finish', a.finish);
+    text('Target skin type', 'skin', a.targetSkin);
+    if (a.shades && a.shades.length) { if (d.shades.length) kept.push('Shades'); else { d.shades = a.shades.slice(); filled.push('Shades'); } }
+    if (a.mainCategory && !d.main) { d.main = a.mainCategory; filled.push('Main category'); }
+    if (a.category && (!d.cat || d.cat === 'Uncategorised')) { d.cat = a.category; filled.push('Sub-category'); }
+    if (a.price && !draftPrice(d)) { d.price = String(a.price); filled.push('Price'); }
+    return { filled: filled, kept: kept };
+  }
+
+  function editFacts(r, d) {
+    function box(id, label, ctl, hint) {
+      return h('div', { class: 'fedit' }, h('label', { class: 'k', for: id }, label), ctl, hint ? h('div', { class: 'small fhint' }, hint) : null);
+    }
+    function input(id, val, attrs, onval) {
+      var el = h('input', Object.assign({ id: id, type: 'text', class: 'input' }, attrs)); el.value = val;
+      el.addEventListener('input', function () { onval(el.value); paintPpu(); });
+      return el;
+    }
+    var ppu = h('b');
+    function paintPpu() { var x = PDP.pricePerUnit(draftPrice(d), draftNetto(d)); ppu.textContent = x ? PDP.rupiah(x.perUnit) + ' / ' + x.unit : '—'; }
+    var unit = h('select', { id: 'e-unit', class: 'select', 'aria-label': 'Netto unit' }, NETTO_UNITS.map(function (u) { return h('option', { value: u }, u); }));
+    unit.value = d.nettoUnit;
+    unit.addEventListener('change', function () { d.nettoUnit = unit.value; paintPpu(); });
+    var off = h('input', { type: 'checkbox', id: 'e-official' }); off.checked = d.official;
+    off.addEventListener('change', function () { d.official = off.checked; });
+    paintPpu();
+    return h('div', { class: 'factcards editing' },
+      box('e-netto', 'Netto', h('div', { class: 'frow' },
+        input('e-netto', d.nettoVal, { inputmode: 'decimal', placeholder: 'e.g. 4.5' }, function (v) { d.nettoVal = v; }), unit),
+        r.netto ? null : 'Was: Not found'),
+      box('e-price', 'Price', h('div', { class: 'frow' }, h('span', { class: 'rp' }, 'Rp'),
+        input('e-price', d.price, { inputmode: 'numeric', placeholder: 'e.g. 58750' }, function (v) { d.price = v; })),
+        'Numbers only, e.g. 58750'),
+      h('div', { class: 'fauto' }, h('div', { class: 'k' }, 'Per ml/g'), ppu, h('div', { class: 'small fhint' }, 'Calculated automatically from Price and Netto')),
+      box('e-shop', 'Shop', [input('e-shop', d.shop, { placeholder: 'Shop name' }, function (v) { d.shop = v; }),
+        h('label', { class: 'fcheck', for: 'e-official' }, off, 'Official store')]),
+      h('div', { class: 'fauto' }, h('div', { class: 'k' }, 'Saved'),
+        h('b', { class: 's' }, PDP.fmtDate(r.capturedAt) + (r.savedBy ? ' by ' + r.savedBy : '')), h('div', { class: 'small fhint' }, 'Not editable (save history)')));
+  }
+
   function editGallery(slides, r, d) {
     var count = h('span', { class: 'small', 'aria-live': 'polite' });
     function kept() { return slides.filter(function (s) { return !d.removed[PDP.imgKey(s.url)]; }).length; }
@@ -244,8 +369,9 @@
     });
     var acts = editing
       ? [h('button', { type: 'button', class: 'btn sm primary', id: 'save-changes', onclick: saveChanges }, 'Save changes'),
-         h('button', { type: 'button', class: 'btn sm', onclick: function () { editing = false; draft = null; draw(); } }, 'Cancel')]
-      : [h('button', { type: 'button', class: 'btn sm primary', onclick: function () { editing = true; draft = makeDraft(product); draw(); } }, '✏️ Edit'),
+         h('button', { type: 'button', class: 'btn sm', onclick: function () { editing = false; draft = null; aiNote = null; draw(); } }, 'Cancel')]
+      : [hasAi(ai) ? null : h('button', { type: 'button', class: 'btn sm ai', id: 'ai-web', disabled: aiBusy, onclick: analyzeOnWeb }, aiBusy ? 'Analyzing…' : '✨ Analyze with AI'),
+         h('button', { type: 'button', class: 'btn sm primary', disabled: aiBusy, onclick: function () { editing = true; draft = makeDraft(product); aiNote = null; draw(); } }, '✏️ Edit'),
          h('button', { type: 'button', class: 'btn sm', onclick: function () { Dash.openTab(r.url); } }, 'Open on Shopee ↗'),
          delBtn];
 
@@ -277,9 +403,9 @@
       h('div', { class: 'dacts' }, acts)));
     // shop name as plain text (no link: "Open on Shopee" already opens the product). Some saves picked up the
     // shop button's caption ("View Shop", "Kunjungi Toko") instead of the name; those show as "—".
-    var shopName = String(r.shopName || '').replace(/\s+/g, ' ').trim();
-    if (/^(view shop|visit shop|kunjungi toko|lihat toko|shop|toko)$/i.test(shopName)) shopName = '';
-    app.appendChild(h('div', { class: 'factcards' },
+    var shopName = realShopName(r.shopName);
+    if (editing) app.appendChild(editFacts(r, d));
+    else app.appendChild(h('div', { class: 'factcards' },
           fact('Netto', r.netto ? r.netto.text : '—'),
           fact('Price', pp.total),
           fact('Per ml/g', pp.ppu),
@@ -287,6 +413,11 @@
             h('b', { class: 's' }, shopName || '—'),
             h('div', { class: 'small' }, 'Shopee' + (r.isOfficial ? ' · official store' : ''))),
           fact('Saved', PDP.fmtDate(r.capturedAt) + (r.savedBy ? ' by ' + r.savedBy : ''), true)));
+
+    if (aiNote) app.appendChild(h('div', { class: 'ainote ' + aiNote.kind, role: aiNote.kind === 'err' ? 'alert' : 'status' },
+      aiNote.kind === 'busy' ? h('span', { class: 'spin', 'aria-hidden': 'true' }) : null,
+      h('div', null, aiNote.title ? h('b', null, aiNote.title) : null, h('span', null, aiNote.text),
+        aiNote.guide ? h('a', { href: 'extension.html' }, ' Open the Guide →') : null)));
 
     // banner gallery (in Edit: × on each slide marks it for removal; nothing changes until Save changes)
     if (editing) app.appendChild(editGallery(slides, r, d));

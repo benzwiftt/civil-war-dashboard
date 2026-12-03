@@ -6,7 +6,7 @@
   var h = Dash.h;
   Dash.nav('settings');
   var app = document.getElementById('app');
-  var REL = '1.0.0';                                   // keep equal to manifest.json "version" (build_flat.sh checks it)
+  var REL = '1.0.2';                                   // keep equal to manifest.json "version" (build_flat.sh checks it)
   var FOLDER = 'civil-war-extension-v' + REL, ZIP = FOLDER + '.zip', ADDRESS = 'chrome://extensions';
   var info = null;                       // {version, size, date} of the zip on this website
 
@@ -32,7 +32,8 @@
       text = 'Your teammates can get it from the website: ' + ((self.CW_CONFIG && CW_CONFIG.siteUrl) ? CW_CONFIG.siteUrl + 'extension.html' : 'this page') + '.';
     } else if (info && Dash.versionOlder(ext.version, info.version)) {
       pill = h('span', { class: 'spill warn' }, h('i'), 'Installed' + (ext.version ? ' (version ' + ext.version + ')' : ' (an older version)') + ' – update available');
-      text = 'The newest version is ' + info.version + '. See “Already installed? How to update” at the bottom of this page.';
+      text = 'The newest version is ' + info.version + '. The update steps are right below.';
+      showUpdateCard(ext);
     } else {
       pill = h('span', { class: 'spill ok' }, h('i'), 'Extension detected' + (ext.version ? ' (version ' + ext.version + ')' : ''));
       text = 'You are all set. Save products from shopee.co.id with the Civil War icon.';
@@ -74,10 +75,33 @@
 
   var downloadLink = h('a', { class: 'btn primary big', href: ZIP, download: ZIP }, '⬇ Download extension (.zip)');
 
+  // 1.0.2: someone with an older extension gets the update steps as the first card (the bar on other pages links here)
+  var updCard = h('section', { class: 'card updcard', id: 'update', hidden: true });
+  function showUpdateCard(ext) {
+    if (!updCard.hidden) return;
+    var news = Dash.WHATS_NEW[info.version];
+    function st(n, title, kids) {
+      return h('div', { class: 'ustep' }, h('span', { class: 'n', 'aria-hidden': 'true' }, String(n)), h('div', null, h('b', null, title), h('div', { class: 'muted1' }, kids)));
+    }
+    updCard.appendChild(h('div', { class: 'uhead' },
+      h('div', null, h('div', { class: 'kick' }, 'Update available'),
+        h('h2', null, 'Update to version ' + info.version + ' in 3 steps'),
+        h('div', { class: 'muted1' }, 'You have version ' + (ext.version || 'an older one') + '. Your Gemini key and your saved work stay. About 2 minutes.')),
+      h('a', { class: 'btn primary big', href: ZIP, download: ZIP }, '⬇ Download version ' + info.version + ' (.zip)')));
+    if (news) updCard.appendChild(h('div', { class: 'unews' }, h('b', null, 'What’s new in ' + info.version), h('div', null, '• ' + news)));
+    updCard.appendChild(st(1, 'Download and unzip', ['Unzip the file. You get a folder called ', h('b', null, FOLDER), '.']));
+    updCard.appendChild(st(2, 'Copy everything into your OLD folder', ['Open the new folder, select ', h('b', null, 'everything inside it'), ', and copy it into ', h('b', null, 'the folder you installed from the first time'), '. Choose ', h('b', null, 'Replace'), '. Do not load the new folder as a new extension, or your Gemini key is lost.']));
+    updCard.appendChild(st(3, 'Reload in Chrome', ['Go to ', h('b', null, ADDRESS), ', find Civil War and click ↻ (reload). Then refresh this page: the status turns green with version ' + info.version + '.']));
+    updCard.hidden = false;
+    Dash.fitHero();
+    if (location.hash === '#update') updCard.scrollIntoView({ block: 'start' });
+  }
+
   app.appendChild(h('header', null,
     h('h1', null, 'Get the Civil War extension'),
     h('div', { class: 'sub' }, 'The extension saves a Shopee product page into this shared library with one click. Setup takes about 5 minutes, once.')));
   app.appendChild(statusEl);
+  app.appendChild(updCard);
   app.appendChild(step(1, 'Download the extension', [
     h('p', { class: 'lead' }, 'One file. Save it anywhere you can find it, for example your Downloads folder.'),
     h('div', { class: 'file' },

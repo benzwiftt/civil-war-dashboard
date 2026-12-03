@@ -615,3 +615,51 @@ nav.top.stuck{background-color:#4E1A48;background-image:radial-gradient(rgba(255
 .gal .gtile.off .gx{display:none}
 .gal .gtile.off .gmark{display:flex}
 .gal .gtile.off .lab{text-decoration:line-through}
+
+/* website 1.0.1: edit Netto, Price, Shop */
+.factcards.editing>.fedit{outline:2px solid #FFD9A8}
+.factcards.editing>.fauto{background:#F7F2F6;box-shadow:none;border:1px dashed #CFC2CC}
+.factcards.editing label.k{display:block;margin-bottom:6px}
+.factcards.editing .frow{display:flex;align-items:center;gap:6px}
+.factcards.editing .input,.factcards.editing .select{height:34px;border-radius:10px;font-weight:700;min-width:0;color:var(--ink)}
+.factcards.editing .frow .input{flex:1;width:0}
+.factcards.editing .select{width:76px;flex:0 0 76px}
+.factcards.editing #e-shop{width:100%}
+.factcards.editing .rp{font-weight:700;color:var(--muted)}
+.factcards.editing .fhint{margin-top:6px}
+.factcards.editing .fcheck{display:flex;align-items:center;gap:6px;margin-top:8px;font-size:12px;font-weight:600;cursor:pointer}
+.factcards.editing .fcheck input{width:16px;height:16px;accent-color:#8A2E5C}
+
+/* 1.0.1: Analyze with AI on the website */
+.btn.ai{background:#fff;color:#6E2350;border-color:#fff;font-weight:800}
+.btn.ai:hover{background:#F6E3EC}
+.btn.ai[disabled]{opacity:.8;cursor:progress}
+.ainote{display:flex;gap:12px;align-items:flex-start;border-radius:16px;padding:12px 16px;margin:2px 0 0;line-height:1.5;background:#fff;box-shadow:var(--shadow);border-left:5px solid #8A63E6}
+.ainote b{margin-right:4px}
+.ainote a{font-weight:700;white-space:nowrap}
+.ainote.done{border-left-color:#3E9B6B;background:#F1FAF4}
+.ainote.err{border-left-color:#C2414B;background:#FDF0F1}
+.ainote .spin{flex:0 0 18px;width:18px;height:18px;border-radius:50%;border:3px solid #E4DAF6;border-top-color:#8A63E6;animation:cwspin .9s linear infinite;margin-top:1px}
+@keyframes cwspin{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){.ainote .spin{animation-duration:3s}}
+
+/* 1.0.2: newer extension on the website (bar under the menu on the plum band, dot on "Guide", update card on Guide) */
+.vh{position:absolute!important;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+nav.top a .updot{display:inline-block;width:8px;height:8px;border-radius:50%;background:#FFB37A;margin-left:6px;vertical-align:middle;box-shadow:0 0 0 2px rgba(255,179,122,.35)}
+.updbar{position:relative;z-index:1;max-width:none;margin:6px 24px 0;display:flex;flex-wrap:wrap;align-items:center;gap:10px 14px;padding:10px 12px 10px 16px;border-radius:16px;background:rgba(255,255,255,.14);border:1px solid rgba(255,255,255,.28);color:#fff}
+.updbar .gift{font-size:18px}
+.updbar .tx{flex:1;min-width:260px}
+.updbar .tx b{font-size:13.5px}
+.updbar .you,.updbar .news{color:var(--hero-ink)}
+.updbar .news{font-size:12px;margin-top:1px}
+.updbar .btn{height:34px;border-radius:999px;padding:0 16px;font-weight:800}
+.updbar .btn.go{background:var(--cta);color:var(--cta-ink);border-color:var(--cta);text-decoration:none;display:inline-flex;align-items:center}
+.updbar .btn.later{background:transparent;color:#fff;border:1px solid rgba(255,255,255,.45)}
+.updbar .btn.later:hover{background:rgba(255,255,255,.12)}
+.updcard{padding:20px 22px;border:2px solid #FFD9A8;display:flex;flex-direction:column;gap:14px;scroll-margin-top:70px}
+.updcard .uhead{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center;justify-content:space-between}
+.updcard .kick{font-size:10px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:#B4621A}
+.updcard h2{margin:2px 0 0;font-size:18px}
+.updcard .unews{background:#F7F2F6;border-radius:14px;padding:10px 14px;line-height:1.55}
+.updcard .ustep{display:flex;gap:12px;align-items:flex-start;line-height:1.5}
+.updcard .ustep .n{flex:0 0 26px;height:26px;border-radius:50%;background:#F6E3EC;color:#8A2E5C;font-weight:800;display:flex;align-items:center;justify-content:center}

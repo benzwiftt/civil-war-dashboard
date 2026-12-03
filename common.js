@@ -79,26 +79,53 @@
     var el = document.getElementById('nav');
     el.className = 'top';
     el.setAttribute('aria-label', 'Main menu');
-    // Text size: Compact (default, fits more on one screen) or Normal. Kept in this browser.
-    var size = 'compact';
-    try { size = localStorage.getItem('cw_text') === 'normal' ? 'normal' : 'compact'; } catch (e) { /* ignore */ }
-    document.body.classList.toggle('compact', size === 'compact');
-    var seg = h('div', { class: 'seg sm', role: 'group', 'aria-label': 'Text size' }, [['compact', 'Compact'], ['normal', 'Normal']].map(function (o) {
-      return h('button', { type: 'button', 'aria-pressed': String(size === o[0]), onclick: function () {
-        size = o[0]; try { localStorage.setItem('cw_text', size); } catch (e) { /* ignore */ }
-        document.body.classList.toggle('compact', size === 'compact');
-        Array.prototype.forEach.call(seg.children, function (b, i) { b.setAttribute('aria-pressed', String(['compact', 'normal'][i] === size)); });
-        D.fitHero();
-      } }, o[1]);
-    }));
+    // 1.0.2: the Text Compact | Normal switch is gone; every page uses the Normal size
+    document.body.classList.remove('compact');
     el.appendChild(h('div', { class: 'in' },
       h('a', { class: 'brand', href: 'home.html', 'aria-label': 'Civil War – Main page' }, h('i', { 'aria-hidden': 'true' }), 'Civil War'),
-      h('div', { class: 'links' }, items.map(function (it) { return h('a', { href: it[0], 'aria-current': it[2] === active ? 'page' : null }, it[1]); })),
-      h('div', { class: 'textsize' }, h('span', null, 'Text'), seg)));
+      h('div', { class: 'links' }, items.map(function (it) { return h('a', { href: it[0], 'aria-current': it[2] === active ? 'page' : null, 'data-k': it[2] }, it[1]); }))));
     // the menu stays at the top while scrolling; it gets its own plum background once the page moves under it
     var stuck = function () { el.classList.toggle('stuck', window.scrollY > 4); };
     window.addEventListener('scroll', stuck, { passive: true }); stuck();
     D.watchHero();
+    D.updateNotice(active);
+  };
+
+  // ---------- 1.0.2: tell people with an older extension that a newer one is on the website ----------
+  // Shown only when the extension answers with a version older than extension-info.json. "Later" hides the bar
+  // until tomorrow (per version, in this browser); the dot on "Guide" stays. The Guide page shows its own update card.
+  D.WHATS_NEW = {
+    '1.0.2': 'Save to Library appears after ✨ Analyze, so nothing gets saved half-done.'
+  };
+  D.siteExtension = null;     // promise of {version, zip, size, date} from extension-info.json
+  D.latestExtension = function () {
+    if (!D.siteExtension) D.siteExtension = fetch('extension-info.json', { cache: 'no-store' })
+      .then(function (r) { return r.ok ? r.json() : null; }).catch(function () { return null; });
+    return D.siteExtension;
+  };
+  D.updateNotice = async function (active) {
+    if (inExt) return;
+    var both = await Promise.all([D.latestExtension(), D.extensionInfo()]), info = both[0], ext = both[1];
+    if (!info || !info.version || !ext.installed || !D.versionOlder(ext.version, info.version)) return;
+    var guide = document.querySelector('nav.top a[data-k="settings"]');
+    if (guide && !guide.querySelector('.updot')) guide.appendChild(h('span', { class: 'updot', title: 'Extension update available' }, h('span', { class: 'vh' }, ' (update available)')));
+    if (active === 'settings') return;
+    var KEY = 'cw_upd_later';
+    try { var later = JSON.parse(localStorage.getItem(KEY) || 'null'); if (later && later.v === info.version && later.until > Date.now()) return; } catch (e) { /* show it */ }
+    var news = D.WHATS_NEW[info.version];
+    var bar = h('div', { class: 'updbar', role: 'status' },
+      h('span', { class: 'gift', 'aria-hidden': 'true' }, '🎁'),
+      h('div', { class: 'tx' },
+        h('b', null, 'New extension version ' + info.version + ' is ready'), h('span', { class: 'you' }, ' · you have ' + (ext.version || 'an older version')),
+        h('div', { class: 'news' }, (news ? 'What’s new: ' + news + ' ' : '') + 'Takes about 2 minutes.')),
+      h('a', { class: 'btn go', href: 'extension.html#update' }, 'How to update →'),
+      h('button', { type: 'button', class: 'btn later', onclick: function () {
+        try { localStorage.setItem(KEY, JSON.stringify({ v: info.version, until: Date.now() + 20 * 3600 * 1000 })); } catch (e) { /* ignore */ }
+        bar.remove(); D.fitHero();
+      } }, 'Later'));
+    var nav = document.getElementById('nav');
+    nav.parentNode.insertBefore(bar, nav.nextSibling);
+    D.fitHero();
   };
 
   // 0.17.0 look: the plum band behind the menu reaches down to the page's title block.
