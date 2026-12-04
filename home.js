@@ -3,10 +3,24 @@
   var h = Dash.h;
   Dash.nav('home');
 
-  var state = { main: Dash.getMain(), ing: '', q: '', sug: false };
+  function remembered(key, allowed, fallback) { try { var v = sessionStorage.getItem(key); return allowed.indexOf(v) >= 0 ? v : fallback; } catch (e) { return fallback; } }
+  function remember(key, v) { try { sessionStorage.setItem(key, v); } catch (e) { /* ignore */ } }
+
+  // csort: Categories sort (n = most products, az = A–Z). iv: ingredient view (ing = by ingredient, cat = by category).
+  // im / is: main category and sub-category picked in "By category" ('All' = the whole main category).
+  var state = { main: Dash.getMain(), ing: '', q: '', sug: false,
+    csort: remembered('cw_csort', ['n', 'az'], 'n'), iv: remembered('cw_iv', ['ing', 'cat'], 'ing'), im: '', is: 'All' };
   var all = [], pool = [], stats = [];
+  var MAINS = Dash.MAIN_TABS.slice(1);             // Skincare, Decorative, Personal Care
+  var OTHER = 'Other';                             // products whose main category could not be worked out
 
   function plural(name) { return /s$/i.test(name) ? name : name + 's'; }
+  function mainName(p) { return p.main || OTHER; }
+  // main categories that have products in this list, in the usual order (Other last)
+  function mainsIn(list) {
+    return MAINS.concat([OTHER]).filter(function (m) { return list.some(function (p) { return mainName(p) === m; }); });
+  }
+  function groupClass(m) { return { 'Skincare': 'g-skin', 'Decorative': 'g-deco', 'Personal Care': 'g-pc' }[m] || 'g-other'; }
 
   // one entry per key ingredient (case-insensitive), with every product that lists it and the function stated for it
   function ingredientStats(list) {
@@ -75,7 +89,7 @@
 
     if (!all.length) { app.appendChild(Dash.emptyState()); appendSettings(app, data); return; }
 
-    app.appendChild(h('div', { class: 'row2' }, Dash.mainTabs(all, state.main, function (t) { state.main = t; Dash.setMain(t); state.ing = ''; state.q = ''; render(); })));
+    app.appendChild(h('div', { class: 'row2' }, Dash.mainTabs(all, state.main, function (t) { state.main = t; Dash.setMain(t); state.ing = ''; state.q = ''; state.is = 'All'; render(); })));
 
     if (!pool.length) {
       app.appendChild(h('div', { class: 'card empty' }, h('div', { class: 't' }, 'No ' + state.main + ' products saved yet'), h('div', { class: 'd' }, 'Pick another main category above, or choose All.')));
@@ -110,17 +124,38 @@
           }))
         : h('div', { class: 'small', style: 'padding:6px 0' }, 'No new launches in the last 28 days. Tick "Mark as New Product Launch" in the side panel when you save one.')));
 
-    // 3. categories
-    app.appendChild(h('section', { class: 'card panel' }, h('div', { class: 'ph' }, h('h2', null, 'Categories')),
-      h('div', { class: 'catgrid' }, cats.map(function (c) {
-        return h('a', { class: 'cat', href: 'library.html#cat=' + encodeURIComponent(c.name) },
-          h('div', { class: 'cn' }, c.name), h('div', { class: 'cc' }, Dash.pluralize(c.count, 'product', 'products')),
-          h('div', { class: 'eyebrow', style: 'margin-top:6px' }, 'Average price'), h('div', { class: 'ca' }, c.avg));
-      }))));
+    // 3. categories: compact cards grouped by main category, sorted by product count or A–Z
+    app.appendChild(categoryPanel());
 
     // 4. top key ingredients + landscape
     app.appendChild(ingredientPanel());
     appendSettings(app, data);
+  }
+
+  function categoryPanel() {
+    var sortBtn = function (key, label) {
+      return h('button', { type: 'button', 'aria-pressed': String(state.csort === key), onclick: function () { state.csort = key; remember('cw_csort', key); render(); } }, label);
+    };
+    var groups = (state.main === 'All' ? mainsIn(pool) : [state.main]).map(function (m) {
+      var list = pool.filter(function (p) { return mainName(p) === m; });
+      var cats = Dash.categoryStats(list);              // already: most products first
+      if (state.csort === 'az') cats.sort(function (a, b) { return a.name.toLowerCase() < b.name.toLowerCase() ? -1 : 1; });
+      return h('div', { class: 'cgroup ' + groupClass(m) },
+        h('div', { class: 'cghd' }, h('span', { class: 'dot', 'aria-hidden': 'true' }), h('h3', null, m),
+          h('span', { class: 'small' }, Dash.pluralize(list.length, 'product', 'products') + ' · ' + Dash.pluralize(cats.length, 'sub-category', 'sub-categories'))),
+        h('div', { class: 'cgrid' }, cats.map(function (c) {
+          return h('a', { class: 'ccard', href: 'library.html#cat=' + encodeURIComponent(c.name), title: 'Open ' + c.name + ' in Product library' },
+            h('span', { class: 'top' }, h('span', { class: 'nm' }, c.name),
+              h('span', { class: 'ct', 'aria-label': Dash.pluralize(c.count, 'product', 'products') }, String(c.count))),
+            h('span', { class: 'pr' }, h('span', { class: 'eyebrow' }, 'avg'), c.avg));
+        })));
+    });
+    return h('section', { class: 'card panel' },
+      h('div', { class: 'ph' }, h('h2', null, 'Categories'),
+        h('span', { class: 'small' }, 'Average price per gram or ml.'),
+        h('div', { class: 'csort' }, h('span', { class: 'eyebrow' }, 'Sort'),
+          h('div', { class: 'seg', role: 'group', 'aria-label': 'Sort sub-categories' }, sortBtn('n', 'Most products'), sortBtn('az', 'A–Z')))),
+      h('div', { class: 'cgroups' }, groups));
   }
 
   function ingredientPanel() {
@@ -171,10 +206,89 @@
       if (e.key === 'Escape') { state.sug = false; sugBox.hidden = true; }
     });
     paint();
-    return h('section', { class: 'card panel' },
-      h('div', { class: 'ph' }, h('h2', null, 'Top key ingredients')),
+
+    // ---- two views: By ingredient (above, unchanged) and By category (what most products in one category use) ----
+    var ingBody = h('div', null,
       h('div', { class: 'ingtools' }, h('div', { class: 'search' }, h('span', { class: 'ico', 'aria-hidden': 'true' }, '⌕'), input, clr, sugBox)),
       pills, host);
+    var catBody = h('div', { class: 'bycat' });
+    var sub = h('span', { class: 'small' });
+    var btnIng = h('button', { type: 'button', onclick: function () { setView('ing'); } }, 'By ingredient');
+    var btnCat = h('button', { type: 'button', onclick: function () { setView('cat'); } }, 'By category');
+
+    function setView(v) {
+      state.iv = v; remember('cw_iv', v);
+      btnIng.setAttribute('aria-pressed', String(v === 'ing'));
+      btnCat.setAttribute('aria-pressed', String(v === 'cat'));
+      ingBody.hidden = v !== 'ing';
+      catBody.hidden = v !== 'cat';
+      sub.textContent = v === 'ing' ? 'Pick an ingredient to see which products use it and how each brand positions it.'
+        : 'Pick a category to see which ingredients most of its products use.';
+      if (v === 'cat') paintCat();
+    }
+
+    function paintCat() {
+      catBody.textContent = '';
+      var mains = mainsIn(pool);
+      var im = state.main !== 'All' ? state.main : (mains.indexOf(state.im) >= 0 ? state.im : biggestMain(mains));
+      state.im = im;
+      var inMain = pool.filter(function (p) { return mainName(p) === im; });
+      var subs = Dash.categoryStats(inMain);               // most products first
+      if (state.is !== 'All' && !subs.some(function (c) { return c.name === state.is; })) state.is = 'All';
+      var chip = function (label, n, on, pick) {
+        return h('button', { type: 'button', class: 'chip', 'aria-pressed': String(on), onclick: pick }, label, h('b', null, String(n)));
+      };
+      if (state.main === 'All') {
+        catBody.appendChild(h('div', { class: 'chips' }, h('span', { class: 'eyebrow' }, 'Main category'),
+          mains.map(function (m) {
+            var n = pool.filter(function (p) { return mainName(p) === m; }).length;
+            return chip(m, n, m === im, function () { state.im = m; state.is = 'All'; paintCat(); });
+          })));
+      }
+      catBody.appendChild(h('div', { class: 'chips' }, h('span', { class: 'eyebrow' }, 'Sub-category'),
+        chip('All ' + im, inMain.length, state.is === 'All', function () { state.is = 'All'; paintCat(); }),
+        subs.map(function (c) { return chip(c.name, c.count, state.is === c.name, function () { state.is = c.name; paintCat(); }); })));
+
+      var sel = state.is === 'All' ? inMain : inMain.filter(function (p) { return p.category === state.is; });
+      var selName = state.is === 'All' ? im : state.is;
+      // percentages count only products that have key ingredients (analyzed with AI), so unanalyzed ones don't pull them down
+      var withIng = sel.filter(function (p) { return Dash.items(p.latest.ai && p.latest.ai.keyIngredients).length; });
+      var N = withIng.length, missing = sel.length - N;
+      var rows = ingredientStats(withIng).slice(0, 10);
+
+      catBody.appendChild(h('div', { class: 'cathd' }, h('h3', null, 'Most used in ' + selName),
+        h('span', { class: 'small' }, N ? '% of ' + Dash.pluralize(N, 'product', 'products') + (missing ? ' with ingredients (' + missing + ' not analyzed yet)' : '') : '')));
+      if (!rows.length) {
+        catBody.appendChild(h('div', { class: 'small', style: 'padding:8px' }, 'No ingredients yet for ' + selName + '. Run ✨ Analyze on these products to fill this in.'));
+        return;
+      }
+      catBody.appendChild(h('div', { class: 'ingbars' }, rows.map(function (x) {
+        var n = x.items.length, pct = Math.round(100 * n / N), brands = {};
+        x.items.forEach(function (i) { brands[(i.p.latest.brand || '?').toLowerCase()] = 1; });
+        var b = Object.keys(brands).length;
+        var detail = n + ' of ' + N + ' · ' + Dash.pluralize(b, 'brand', 'brands');
+        return h('button', { type: 'button', class: 'brow w', title: 'See how each brand positions ' + x.name, 'aria-label': x.name + ', ' + pct + '%, ' + detail,
+          onclick: function () { setView('ing'); choose(x.name); } },
+          h('span', { class: 'nm' }, x.name),
+          h('span', { class: 'tr' }, h('span', { class: 'fl', style: 'width:' + Math.max(3, pct) + '%' })),
+          h('span', { class: 'ct' }, pct + '%'),
+          h('span', { class: 'dt' }, detail));
+      })));
+      catBody.appendChild(h('div', { class: 'small', style: 'border-top:1px solid var(--line);padding-top:10px;margin-top:8px' },
+        'Click an ingredient to see how each brand positions it.'));
+    }
+    function biggestMain(mains) {
+      return mains.slice().sort(function (a, b) {
+        return pool.filter(function (p) { return mainName(p) === b; }).length - pool.filter(function (p) { return mainName(p) === a; }).length;
+      })[0] || MAINS[0];
+    }
+
+    var panel = h('section', { class: 'card panel' },
+      h('div', { class: 'ph' }, h('h2', null, 'Key ingredients'), sub,
+        h('div', { class: 'seg ivseg', role: 'group', 'aria-label': 'Ingredient view' }, btnIng, btnCat)),
+      ingBody, catBody);
+    setView(state.iv);
+    return panel;
   }
 
   // the name that appears as "Saved by"
