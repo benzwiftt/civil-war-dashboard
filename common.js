@@ -303,12 +303,12 @@
     for (var i = 0; i < bytes.length; i++) crc = CRC[(crc ^ bytes[i]) & 255] ^ (crc >>> 8);
     return (crc ^ 0xFFFFFFFF) >>> 0;
   }
-  function zipStore(files) {                       // files: [{name, text}] -> Uint8Array of a ZIP (stored, no compression)
+  function zipStore(files) {                       // files: [{name, text} or {name, bytes}] -> Uint8Array of a ZIP (stored, no compression)
     var enc = new TextEncoder(), chunks = [], central = [], offset = 0;
     function u16(v) { return [v & 255, (v >>> 8) & 255]; }
     function u32(v) { return [v & 255, (v >>> 8) & 255, (v >>> 16) & 255, (v >>> 24) & 255]; }
     files.forEach(function (f) {
-      var name = enc.encode(f.name), data = enc.encode(f.text), crc = crc32(data);
+      var name = enc.encode(f.name), data = f.bytes || enc.encode(f.text), crc = crc32(data);
       var local = [].concat(u32(0x04034b50), u16(20), u16(0x0800), u16(0), u16(0), u16(0x21), u32(crc), u32(data.length), u32(data.length), u16(name.length), u16(0));
       chunks.push(new Uint8Array(local), name, data);
       central.push({ name: name, crc: crc, size: data.length, offset: offset });
@@ -331,8 +331,9 @@
     opts = opts || {};
     var ncol = rows.reduce(function (m, r) { return Math.max(m, r.length); }, 1);
     var widths = [], i;
-    for (i = 0; i < ncol; i++) widths.push(i === 0 ? (opts.firstWidth || 22) : (opts.colWidth || 38));
-    var sheet = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">' +
+    for (i = 0; i < ncol; i++) widths.push(opts.widths && opts.widths[i] ? opts.widths[i] : i === 0 ? (opts.firstWidth || 22) : (opts.colWidth || 38));
+    var pics = (opts.images || []).filter(function (x) { return x && x.pic; });   // [{row, col, pic:{bytes, ext, w, h}}] (0-based row/col): pictures drawn inside cells
+    var sheet = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">' +
       '<sheetViews><sheetView workbookViewId="0"><pane xSplit="1" ySplit="1" topLeftCell="B2" activePane="bottomRight" state="frozen"/></sheetView></sheetViews>' +
       '<cols>' + widths.map(function (w, k) { return '<col min="' + (k + 1) + '" max="' + (k + 1) + '" width="' + w + '" customWidth="1"/>'; }).join('') + '</cols><sheetData>';
     rows.forEach(function (r, ri) {
@@ -342,7 +343,9 @@
         cellStr(v).split('\n').forEach(function (ln) { n += Math.max(1, Math.ceil(ln.length / chars)); });
         lines = Math.max(lines, n);
       });
-      sheet += '<row r="' + (ri + 1) + '" ht="' + Math.min(409, lines * 15 + 4) + '" customHeight="1">';
+      var ht = Math.min(409, lines * 15 + 4), fixed = opts.rowHeights && opts.rowHeights[ri];
+      if (fixed) ht = opts.exactRows ? fixed : Math.max(ht, fixed);   // exactRows: keep the given height (long text stays complete inside the cell)
+      sheet += '<row r="' + (ri + 1) + '" ht="' + ht + '" customHeight="1">';
       r.forEach(function (v, ci) {
         var ref = colName(ci) + (ri + 1), s = ri === 0 ? 1 : ci === 0 ? 2 : 3;
         if (typeof v === 'number' && isFinite(v)) sheet += '<c r="' + ref + '" s="' + s + '"><v>' + v + '</v></c>';
@@ -350,7 +353,7 @@
       });
       sheet += '</row>';
     });
-    sheet += '</sheetData></worksheet>';
+    sheet += '</sheetData>' + (pics.length ? '<drawing r:id="rId1"/>' : '') + '</worksheet>';
     var A = '<alignment vertical="top" wrapText="1"/>';
     var styles = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">' +
       '<fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font></fonts>' +
@@ -363,14 +366,34 @@
       '<xf numFmtId="0" fontId="0" fillId="0" borderId="1" xfId="0" applyBorder="1" applyAlignment="1">' + A + '</xf></cellXfs>' +
       '<cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>';
     var name = xmlText(String(opts.sheet || 'Compare').replace(/[\\\/?*\[\]:]/g, ' ').slice(0, 31));
+    // pictures: each sits centred inside its cell, keeps its shape, and moves with the row when the sheet is sorted
+    var drawing = [], drels = [], media = [], exts = {}, EMU = 9525;
+    pics.forEach(function (x, k) {
+      var colPx = Math.round(widths[x.col] * 7 + 5), rowPx = Math.round((opts.rowHeights && opts.rowHeights[x.row] || 15) * 96 / 72);
+      var box = Math.max(16, Math.min(colPx, rowPx) - 10), sc = Math.min(box / x.pic.w, box / x.pic.h), w = Math.round(x.pic.w * sc), hh = Math.round(x.pic.h * sc);
+      var ox = Math.max(2, Math.round((colPx - w) / 2)), oy = Math.max(2, Math.round((rowPx - hh) / 2)), fn = 'image' + (k + 1) + '.' + x.pic.ext;
+      exts[x.pic.ext] = 1; media.push({ name: 'xl/media/' + fn, bytes: x.pic.bytes });
+      drels.push('<Relationship Id="rId' + (k + 1) + '" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="../media/' + fn + '"/>');
+      drawing.push('<xdr:twoCellAnchor editAs="oneCell"><xdr:from><xdr:col>' + x.col + '</xdr:col><xdr:colOff>' + ox * EMU + '</xdr:colOff><xdr:row>' + x.row + '</xdr:row><xdr:rowOff>' + oy * EMU + '</xdr:rowOff></xdr:from>' +
+        '<xdr:to><xdr:col>' + x.col + '</xdr:col><xdr:colOff>' + (ox + w) * EMU + '</xdr:colOff><xdr:row>' + x.row + '</xdr:row><xdr:rowOff>' + (oy + hh) * EMU + '</xdr:rowOff></xdr:to>' +
+        '<xdr:pic><xdr:nvPicPr><xdr:cNvPr id="' + (k + 2) + '" name="Picture ' + (k + 1) + '"/><xdr:cNvPicPr><a:picLocks noChangeAspect="1"/></xdr:cNvPicPr></xdr:nvPicPr>' +
+        '<xdr:blipFill><a:blip r:embed="rId' + (k + 1) + '"/><a:stretch><a:fillRect/></a:stretch></xdr:blipFill>' +
+        '<xdr:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="' + w * EMU + '" cy="' + hh * EMU + '"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></xdr:spPr></xdr:pic><xdr:clientData/></xdr:twoCellAnchor>');
+    });
+    var drawParts = !pics.length ? [] : media.concat([
+      { name: 'xl/worksheets/_rels/sheet1.xml.rels', text: '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/drawing" Target="../drawings/drawing1.xml"/></Relationships>' },
+      { name: 'xl/drawings/drawing1.xml', text: '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><xdr:wsDr xmlns:xdr="http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">' + drawing.join('') + '</xdr:wsDr>' },
+      { name: 'xl/drawings/_rels/drawing1.xml.rels', text: '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' + drels.join('') + '</Relationships>' }]);
+    var picTypes = (exts.png ? '<Default Extension="png" ContentType="image/png"/>' : '') + (exts.jpeg ? '<Default Extension="jpeg" ContentType="image/jpeg"/>' : '') +
+      (pics.length ? '<Override PartName="/xl/drawings/drawing1.xml" ContentType="application/vnd.openxmlformats-officedocument.drawing+xml"/>' : '');
     var bytes = zipStore([
-      { name: '[Content_Types].xml', text: '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/></Types>' },
+      { name: '[Content_Types].xml', text: '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/>' + picTypes + '<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/></Types>' },
       { name: '_rels/.rels', text: '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>' },
       { name: 'xl/workbook.xml', text: '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="' + name + '" sheetId="1" r:id="rId1"/></sheets></workbook>' },
       { name: 'xl/_rels/workbook.xml.rels', text: '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>' },
       { name: 'xl/styles.xml', text: styles },
       { name: 'xl/worksheets/sheet1.xml', text: sheet }
-    ]);
+    ].concat(drawParts));
     return new Blob([bytes], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
   };
 

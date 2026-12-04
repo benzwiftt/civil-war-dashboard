@@ -373,8 +373,18 @@
       : [hasAi(ai) ? null : h('button', { type: 'button', class: 'btn sm ai', id: 'ai-web', disabled: aiBusy, onclick: analyzeOnWeb }, aiBusy ? 'Analyzing…' : '✨ Analyze with AI'),
          h('button', { type: 'button', class: 'btn sm primary', disabled: aiBusy, onclick: function () { editing = true; draft = makeDraft(product); aiNote = null; draw(); } }, '✏️ Edit'),
          h('button', { type: 'button', class: 'btn sm', onclick: function () { Dash.openTab(r.url); } }, 'Open on Shopee ↗'),
+         h('button', { type: 'button', class: 'btn sm xp-open', id: 'export-ppt', onclick: openExport }, 'Export PPT (.pptx)'),
          delBtn];
 
+    // Export PPT · build 1 slide (website 1.0.3): this product's pictures, specs and text, picked into one 16:9 slide
+    function openExport() {
+      var a = ai || {}, pp = Dash.price(r);
+      CWX.openBuilder({ kind: 'detail', products: [{
+        key: key, brand: r.brand || 'Brand not found', title: r.title, category: (product.main ? product.main + ' › ' : '') + (product.category || ''),
+        netto: r.netto ? (r.netto.text || String(r.netto)) : '—', price: pp.total, ppu: pp.ppu, shop: realShopName(r.shopName) || '—',
+        keyMessage: r.keyMessage || '', heroClaims: Dash.items(a.heroClaims).map(function (x) { return x.text; }), description: r.productDescription || '',
+        images: Dash.slides(r) }] });
+    }
     var fact = function (k, v, small) { return h('div', null, h('div', { class: 'k' }, k), h('b', { class: small ? 's' : null }, v)); };
     // 0.17.0: the header sits on the plum band; the facts are white cards right under it
     app.appendChild(h('section', { class: 'dhead' },

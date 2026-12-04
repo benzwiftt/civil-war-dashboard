@@ -175,10 +175,47 @@
     return rows.map(function (f) { return [f[0]].concat(list.map(function (p) { return f[1](p.latest, p); })); });
   }
   function tableRows(list) { return [['Field'].concat(list.map(function (p) { return Dash.label(p); }))].concat(fieldRows(list)); }
-  function exportXlsx() {
-    Dash.saveBlob('Compare product ' + Dash.today() + '.xlsx', Dash.xlsx(tableRows(chosen()), { sheet: 'Compare product' }));
-    Dash.toast('Excel file saved. Columns are sized and text wraps inside each cell.');
+  // website 1.0.3: a "Product image" row under the names holds each product's Slide 1 (cover) photo
+  async function exportXlsx(e) {
+    var btn = e && e.currentTarget, label = btn ? btn.textContent : '', list = chosen();
+    if (btn) btn.disabled = true;
+    try {
+      var rows = tableRows(list), urls = list.map(function (p) { return (p.latest.images || [])[0] || ''; });
+      var pics = await CWX.xlsxPictures(urls, function (d, t) { if (btn) btn.textContent = 'Adding pictures ' + d + '/' + t + '…'; });
+      rows.splice(1, 0, ['Product image'].concat(list.map(function () { return ''; })));
+      Dash.saveBlob('Compare product ' + Dash.today() + '.xlsx', Dash.xlsx(rows, { sheet: 'Compare product', rowHeights: { 1: 150 },
+        images: pics.map(function (pic, i) { return { row: 1, col: i + 1, pic: pic }; }) }));
+      var bad = pics.filter(function (x) { return x && !x.ok; }).length;
+      Dash.toast('Excel file saved with each product\'s cover photo.' + (bad ? ' ' + bad + ' picture(s) could not be loaded and show a placeholder.' : ''));
+    } catch (err) { Dash.toast('Could not build the Excel file: ' + (err && err.message || err)); }
+    finally { if (btn) { btn.disabled = false; btn.textContent = label; } }
   }
+
+  // ---------- Export PPT · build 1 slide (website 1.0.3) ----------
+  var TYPE_NAMES = { shades: 'Shades', ingredients: 'Ingredients', hero: 'Hero Claim', howto: 'How to Use' };
+  function openExport(tab) {
+    var list = chosen(); if (!list.length) return;
+    var inp = cmInput(); ensureMatrix(inp);
+    var cm = state.cm, ready = inp.withAi.length >= 2 && cm.status === 'done' && !!cm.data && cm.sig === inp.sig;
+    var idOf = {}; inp.withAi.forEach(function (x) { idOf[x.p.key] = x.id; });
+    var rows = ready ? cmRows(inp) : [], frows = inp.withAi.length ? cmFormulaRows(inp) : [];
+    var pat = ready && cm.data.pattern ? [['Market table stakes vs. white space:', cm.data.pattern.tableStakes], ['Communication & hook angle:', cm.data.pattern.communication], ['Formula & price-to-benefit:', cm.data.pattern.formulaPrice]]
+      .filter(function (x) { return x[1]; }).map(function (x) { return { h: x[0], t: x[1] }; }) : [];
+    CWX.openBuilder({ kind: 'compare', tab: tab,
+      products: list.map(function (p) {
+        var r = p.latest, a = ai(r) || {}, pp = Dash.price(r), id = idOf[p.key], slides = Dash.slides(r), claims = {}, ingr = {}, types = {};
+        rows.forEach(function (row) { var w = row.by[id]; if (w) claims[row.label] = w.w; });
+        frows.forEach(function (row) { var w = row.by[id]; if (w) ingr[row.label] = w.fn || true; });
+        if (r.slideTypes) slides.forEach(function (sl, i) { var t = r.slideTypes[PDP.imgKey(sl.url)]; if (TYPE_NAMES[t]) types[i] = TYPE_NAMES[t]; });
+        return { key: p.key, brand: r.brand || 'Brand not found', title: r.title, category: p.category, netto: r.netto ? (r.netto.text || String(r.netto)) : '—', price: pp.total, ppu: pp.ppu,
+          keyMessage: r.keyMessage || '', heroClaims: Dash.items(a.heroClaims).map(function (x) { return x.text; }), description: r.productDescription || '',
+          images: slides, types: types, claims: claims, ingredients: ingr };
+      }),
+      matrix: { claimsReady: ready, formula: state.mode === 'formula', pattern: pat,
+        claimOrder: rows.map(function (x) { return x.label; }), ingOrder: frows.map(function (x) { return x.label; }),
+        claimNote: inp.withAi.length < 2 ? 'Claim matrix needs 2 chosen products with an AI reading.' : 'Open the Claim Matrix tab and run ✨ Analyze Claims Matrix first.' } });
+  }
+  function pptButton(cls, tab) { return h('button', { type: 'button', class: cls + ' xp-open', onclick: function () { openExport(tab); } }, 'Export PPT (.pptx)'); }
   async function copyTable() {
     Dash.toast((await Dash.copyTable(tableRows(chosen()))) ? 'Table copied. Paste it into Google Sheets or Excel; text wraps inside each cell.' : 'Could not copy. Use Download Excel instead.');
   }
@@ -517,7 +554,8 @@
           h('button', { type: 'button', class: 'switch', role: 'switch', 'aria-checked': String(state.wording), 'aria-labelledby': 'wl', onclick: function () { state.wording = !state.wording; draw(); } }, h('i')))),
       h('div', { class: 'r' },
         h('button', { type: 'button', class: 'btn sm', onclick: function () { cmExport('copy'); } }, 'Copy table'),
-        h('button', { type: 'button', class: 'btn sm', onclick: function () { cmExport('xlsx'); } }, 'Download Excel')));
+        h('button', { type: 'button', class: 'btn sm', onclick: function () { cmExport('xlsx'); } }, 'Download Excel (.xlsx)'),
+        pptButton('btn sm', 'claim')));
   }
   function mxHead(inp, first) {
     return h('tr', null, h('th', { class: 'claim' }, h('span', { class: 'eyebrow' }, first)),
@@ -627,7 +665,8 @@
         tools.push(h('button', { type: 'button', class: 'btn', title: 'Remove all chosen products', onclick: function () { state.sel = []; state.pick = false; state.setMenu = ''; saveSel(); draw(); } }, 'Clear all'));
         tools.push(h('span', { class: 'tsep', 'aria-hidden': 'true' }));
         tools.push(h('button', { type: 'button', class: 'btn', onclick: copyTable }, 'Copy table'));
-        tools.push(h('button', { type: 'button', class: 'btn', onclick: exportXlsx }, 'Download Excel'));
+        tools.push(h('button', { type: 'button', class: 'btn', onclick: exportXlsx }, 'Download Excel (.xlsx)'));
+        tools.push(pptButton('btn', state.view));
         if (state.view === 'pdp') tools.push(h('button', { type: 'button', class: 'btn', onclick: function (e) { exportHd(e.currentTarget); } }, 'Export HD Image'));
       }
     }

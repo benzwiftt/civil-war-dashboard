@@ -107,9 +107,25 @@
     return h('div', { class: 'lline' + (on ? ' on' : '') }, h('label', { class: 'lck', title: off ? 'Maximum ' + MAX_CMP + ' products to compare' : 'Select to compare' }, cb), row);
   }
 
-  function exportCsv(list) {
-    var rows = list.map(function (p) { return PDP.recordToCsvRow(Object.assign({}, p.latest, { category: p.category }), p.notes); });
-    Dash.saveFile('Product library ' + Dash.today() + '.csv', PDP.toCsv(PDP.CSV_COLUMNS, rows));
+  // website 1.0.3: a real Excel file. Same columns as the old CSV, plus "Product image" on the far left with each product's Slide 1 (cover) photo.
+  var XL_WIDTHS = { ProductKey: 22, Category: 16, Brand: 16, ProductName: 36, KeyMessage: 40, Netto: 10, Variants: 26, Price: 12, PriceBeforeDiscount: 12, PricePerUnit: 12, Unit: 7,
+    Shop: 22, OfficialShop: 9, Rating: 8, RatingCount: 9, Sold: 9, BannerCount: 9, DescriptionImageCount: 9, ShopeeLink: 30, SavedBy: 14, SavedAt: 20, DataQuality: 10, Notes: 30, Description: 60 };
+  async function exportXlsx(list, btn) {
+    if (!list.length) { Dash.toast('Nothing to download: no product matches the search and filters.'); return; }
+    var label = btn.textContent; btn.disabled = true;
+    try {
+      var urls = list.map(function (p) { return (p.latest.images || [])[0] || ''; });
+      var pics = await CWX.xlsxPictures(urls, function (d, t) { btn.textContent = 'Adding pictures ' + d + '/' + t + '…'; });
+      var rows = [['Product image'].concat(PDP.CSV_COLUMNS)].concat(list.map(function (p) {
+        return [''].concat(PDP.recordToCsvRow(Object.assign({}, p.latest, { category: p.category }), p.notes));
+      }));
+      var heights = {}; list.forEach(function (p, i) { heights[i + 1] = 98; });
+      Dash.saveBlob('Product library ' + Dash.today() + '.xlsx', Dash.xlsx(rows, { sheet: 'Product library', widths: [20].concat(PDP.CSV_COLUMNS.map(function (c) { return XL_WIDTHS[c] || 14; })),
+        rowHeights: heights, exactRows: true, images: pics.map(function (pic, i) { return { row: i + 1, col: 0, pic: pic }; }) }));
+      var bad = pics.filter(function (x) { return x && !x.ok; }).length;
+      Dash.toast('Excel file saved: ' + Dash.pluralize(list.length, 'product', 'products') + ' with cover photos.' + (bad ? ' ' + bad + ' picture(s) could not be loaded and show a placeholder.' : ''));
+    } catch (e) { Dash.toast('Could not build the Excel file: ' + (e && e.message || e)); }
+    finally { btn.disabled = false; btn.textContent = label; }
   }
 
   function draw() {
@@ -133,7 +149,7 @@
     app.appendChild(h('div', { class: 'bar' },
       h('div', null, h('h1', null, 'Product library'), h('div', { class: 'sub' }, 'Every product the team saved from Shopee. Search, filter, then open or compare.')),
       h('div', { class: 'tools' },
-        h('button', { type: 'button', class: 'btn', onclick: function () { exportCsv(ordered); } }, 'Download as Excel (CSV)'),
+        h('button', { type: 'button', class: 'btn', onclick: function (e) { exportXlsx(ordered, e.currentTarget); } }, 'Download Excel (.xlsx)'),
         h('button', { type: 'button', class: 'btn primary', disabled: picked.length >= 2 ? null : true, title: picked.length >= 2 ? '' : 'Tick 2 or more products first', onclick: goCompare }, 'Compare selected →'))));
 
     var inMain = products.filter(function (p) { return Dash.inMain(p, state.main); });
