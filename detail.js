@@ -371,7 +371,7 @@
     var acts = editing
       ? [h('button', { type: 'button', class: 'btn sm primary', id: 'save-changes', onclick: saveChanges }, 'Save changes'),
          h('button', { type: 'button', class: 'btn sm', onclick: function () { editing = false; draft = null; aiNote = null; draw(); } }, 'Cancel')]
-      : [hasAi(ai) ? null : h('button', { type: 'button', class: 'btn sm ai', id: 'ai-web', disabled: aiBusy, onclick: analyzeOnWeb }, aiBusy ? 'Analyzing…' : '✨ Analyze with AI'),
+      : [h('button', { type: 'button', class: 'btn sm ai', id: 'ai-web', disabled: aiBusy, onclick: analyzeOnWeb }, aiBusy ? 'Analyzing…' : (hasAi(ai) ? '✨ Re-analyze with AI' : '✨ Analyze with AI')),
          h('button', { type: 'button', class: 'btn sm primary', disabled: aiBusy, onclick: function () { editing = true; draft = makeDraft(product); aiNote = null; draw(); } }, '✏️ Edit'),
          h('button', { type: 'button', class: 'btn sm', onclick: function () { Dash.openTab(r.url); } }, 'Open on Shopee ↗'),
          h('button', { type: 'button', class: 'btn sm xp-open', id: 'export-ppt', onclick: openExport }, 'Export PPT (.pptx)'),
