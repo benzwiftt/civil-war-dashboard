@@ -379,10 +379,16 @@
     // Export PPT · build 1 slide (website 1.0.3): this product's pictures, specs and text, picked into one 16:9 slide
     function openExport() {
       var a = ai || {}, pp = Dash.price(r);
+      var skinFinish = [a.targetSkin, a.finish || a.texture].filter(Boolean).join(' / ');
       CWX.openBuilder({ kind: 'detail', products: [{
         key: key, brand: r.brand || 'Brand not found', title: r.title, category: (product.main ? product.main + ' › ' : '') + (product.category || ''),
         netto: r.netto ? (r.netto.text || String(r.netto)) : '—', price: pp.total, ppu: pp.ppu, shop: realShopName(r.shopName) || '—',
-        keyMessage: r.keyMessage || '', heroClaims: Dash.items(a.heroClaims).map(function (x) { return x.text; }), description: r.productDescription || '',
+        keyMessage: r.keyMessage || '', heroClaims: Dash.items(a.heroClaims).map(function (x) { return x.text; }),
+        rtb: Dash.items(a.rtb).map(function (x) { return x.text; }),
+        keyIngredients: Dash.items(a.keyIngredients).map(function (x) { return x.text; }),
+        howToUse: Dash.items(a.howToUse).map(function (x) { return x.text; }),
+        skinFinish: skinFinish,
+        description: r.productDescription || '',
         images: Dash.slides(r) }] });
     }
     var fact = function (k, v, small) { return h('div', null, h('div', { class: 'k' }, k), h('b', { class: small ? 's' : null }, v)); };

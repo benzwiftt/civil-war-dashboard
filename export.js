@@ -71,47 +71,63 @@ var CWSlide = (function () {
       y += 1.15;
     }
     var bottom = H - 0.4, bodyH = bottom - y;
-    var specs = [['Category', sel.category && p.category], ['Netto', sel.netto && p.netto], ['Price', sel.price && p.price], ['Per ml/g', sel.ppu && p.ppu], ['Shop', sel.shop && p.shop]].filter(function (s) { return s[1]; });
+    var specs = [
+      ['Price', sel.price && p.price],
+      ['Netto / ml', sel.np && (p.netto + (p.ppu && p.ppu !== '—' ? ' · ' + p.ppu : ''))],
+      ['Skin / Finish', sel.sf && p.skinFinish]
+    ].filter(function (s) { return s[1] && s[1] !== '—'; });
     var texts = [];
-    if (sel.keyMessage) texts.push('km'); if (sel.heroClaims) texts.push('hc'); if (sel.description) texts.push('ds');
+    if (sel.km) texts.push('km');
+    if (sel.hc) texts.push('hc');
+    if (sel.rtb) texts.push('rtb');
+    if (sel.ki) texts.push('ki');
+    if (sel.htu) texts.push('htu');
     var k = sel.images.length, right = specs.length || texts.length;
-    var iw = k && right ? (k === 1 ? 5.4 : 7.0) : W - 2 * M;
+    var iw = k && right ? (k === 1 ? 5.2 : 6.6) : W - 2 * M;
     if (k) imgs(b, sel.images.map(function (i) { return i.ref; }), M, y, iw, bodyH);
     if (!right) return { boxes: b };
     var rx = k ? M + iw + 0.4 : M, rw = W - M - rx, ry = y;
     if (specs.length) {
-      var cols = rw > 7 ? Math.min(specs.length, 5) : Math.min(specs.length, 2), cw = (rw - (cols - 1) * 0.14) / cols, rows = Math.ceil(specs.length / cols);
+      var cols = Math.min(specs.length, 3), cw = (rw - (cols - 1) * 0.14) / cols, rows = Math.ceil(specs.length / cols);
       specs.forEach(function (s, i) {
-        var cx = rx + (i % cols) * (cw + 0.14), cy = ry + Math.floor(i / cols) * 0.76;
-        b.push({ k: 'rect', x: cx, y: cy, w: cw, h: 0.64, fill: TINT, r: 0.08 });
-        label(b, s[0], cx + 0.12, cy + 0.08, cw - 0.24);
-        T(b, { x: cx + 0.12, y: cy + 0.29, w: cw - 0.24, h: 0.3, t: fit(s[1], cw - 0.24, 0.3, 13), size: 13, bold: true, color: INK });
+        var cx = rx + (i % cols) * (cw + 0.14), cy = ry + Math.floor(i / cols) * 0.72;
+        b.push({ k: 'rect', x: cx, y: cy, w: cw, h: 0.6, fill: TINT, r: 0.08 });
+        label(b, s[0], cx + 0.12, cy + 0.07, cw - 0.24);
+        T(b, { x: cx + 0.12, y: cy + 0.27, w: cw - 0.24, h: 0.28, t: fit(s[1], cw - 0.24, 0.28, 12), size: 12, bold: true, color: INK });
       });
-      ry += rows * 0.76 + 0.12;
+      ry += rows * 0.72 + 0.12;
     }
     var avail = bottom - ry;
-    if (!texts.length || avail < 0.5) return { boxes: b };
-    var need = {}, gap = 0.16;
-    if (sel.keyMessage) need.km = Math.min(1.6, 0.42 + hFor(linesNeeded(sel.keyMessage, rw - 0.3, 15), 15));
-    var claims = (sel.heroClaims || []).filter(Boolean);
-    if (sel.heroClaims) need.hc = Math.min(2.2, 0.28 + claims.length * 0.27);
-    var fixed = (need.km || 0) + (need.hc || 0) + gap * (texts.length - 1);
-    if (sel.description) need.ds = Math.max(0.7, avail - fixed);
-    var total = (need.km || 0) + (need.hc || 0) + (need.ds || 0) + gap * (texts.length - 1);
+    if (!texts.length || avail < 0.4) return { boxes: b };
+    var gap = 0.12, need = {};
+    if (sel.km) need.km = Math.min(1.35, 0.38 + hFor(linesNeeded(p.keyMessage || '—', rw - 0.28, 13.5), 13.5));
+    var listMap = {
+      hc: { title: 'Hero claims', items: (p.heroClaims || []).filter(Boolean) },
+      rtb: { title: 'RTB', items: (p.rtb || []).filter(Boolean) },
+      ki: { title: 'Key ingredients', items: (p.keyIngredients || []).filter(Boolean) },
+      htu: { title: 'How to use', items: (p.howToUse || []).filter(Boolean) }
+    };
+    ['hc', 'rtb', 'ki', 'htu'].forEach(function (key) {
+      if (sel[key]) {
+        var cnt = Math.max(1, listMap[key].items.length);
+        need[key] = Math.min(1.6, 0.26 + cnt * 0.24);
+      }
+    });
+    var total = texts.reduce(function (s, t) { return s + (need[t] || 0); }, 0) + gap * (texts.length - 1);
     var k2 = total > avail ? avail / total : 1;
     texts.forEach(function (t) {
       var h = need[t] * k2;
       if (t === 'km') {
         b.push({ k: 'rect', x: rx, y: ry, w: rw, h: h, fill: TINT, r: 0.1 });
-        label(b, 'Key message', rx + 0.15, ry + 0.1, rw - 0.3);
-        T(b, { x: rx + 0.15, y: ry + 0.32, w: rw - 0.3, h: h - 0.4, t: fit(sel.keyMessage, rw - 0.3, h - 0.4, 15), size: 15, bold: true, color: INK });
-      } else if (t === 'hc') {
-        label(b, 'Hero claims', rx, ry, rw);
-        var fitN = Math.max(1, Math.floor((h - 0.26) / 0.27));
-        b.push({ k: 'bullets', x: rx, y: ry + 0.26, w: rw, h: h - 0.26, size: 12, color: INK, items: claims.slice(0, fitN).map(function (c) { return clip(c, Math.floor((rw - 0.3) * 72 / (12 * 0.52))); }) });
+        label(b, 'Key message', rx + 0.14, ry + 0.08, rw - 0.28);
+        T(b, { x: rx + 0.14, y: ry + 0.29, w: rw - 0.28, h: h - 0.35, t: fit(p.keyMessage || '—', rw - 0.28, h - 0.35, 13.5), size: 13.5, bold: true, color: INK });
       } else {
-        label(b, 'Description', rx, ry, rw);
-        T(b, { x: rx, y: ry + 0.26, w: rw, h: h - 0.26, t: fit(sel.description, rw, h - 0.26, 10.5, 1.3), size: 10.5, color: '4A444D', lh: 1.3 });
+        var info = listMap[t];
+        label(b, info.title, rx, ry, rw);
+        var lineH = 0.23 * Math.min(1, k2 + 0.12), fs = k2 < 0.75 ? 10.5 : 11.5;
+        var fitN = Math.max(1, Math.floor((h - 0.23) / lineH));
+        var items = info.items.length ? info.items.slice(0, fitN).map(function (c) { return clip(c, Math.floor((rw - 0.28) * 72 / (fs * 0.52))); }) : ['—'];
+        b.push({ k: 'bullets', x: rx, y: ry + 0.23, w: rw, h: h - 0.23, size: fs, color: INK, items: items });
       }
       ry += h + gap;
     });
@@ -403,8 +419,8 @@ var CWSlide = (function () {
     var m = cfg.matrix || {}, tab = cfg.kind === 'detail' ? 'detail' : cfg.tab === 'pdp' ? 'pdp' : 'table';
     var keys = P.map(function (p) { return p.key; }), maxImg = Math.max.apply(null, P.map(function (p) { return p.images.length; }).concat([1]));
     var S = {
-      d: tab === 'detail' ? { imgs: [0, 1].filter(function (i) { return i < P[0].images.length; }), brandTitle: true, category: false, netto: true, price: true, ppu: true, shop: false,
-        km: !!P[0].keyMessage, hc: !!P[0].heroClaims.length, ds: false, kmText: P[0].keyMessage || '', hcText: P[0].heroClaims.join('\n'), dsText: clip(P[0].description || '', 320) } : null,
+      d: tab === 'detail' ? { imgs: [0, 1].filter(function (i) { return i < P[0].images.length; }), cover: true, name: true, price: true, np: true,
+        km: !!P[0].keyMessage, hc: !!P[0].heroClaims.length, rtb: false, ki: false, htu: false, sf: false } : null,
       prods: keys.slice(),
       v: { mode: 'same', slides: [1, 3, 5].filter(function (n) { return n <= maxImg; }), per: {}, title: 'Visual PDP comparison', label: true, price: false },
       c: cfg.tab === 'claim'
@@ -420,9 +436,10 @@ var CWSlide = (function () {
     function layout() {
       if (tab === 'detail') {
         var p = P[0], d = S.d;
-        return CWSlide.detail({ brand: p.brand, title: p.title, category: p.category, netto: p.netto, price: p.price, ppu: p.ppu, shop: p.shop },
-          { images: d.imgs.map(function (i) { return { ref: p.images[i].url }; }), brandTitle: d.brandTitle, category: d.category, netto: d.netto, price: d.price, ppu: d.ppu, shop: d.shop,
-            keyMessage: d.km && d.kmText.trim(), heroClaims: d.hc && d.hcText.split('\n').map(function (x) { return x.trim(); }).filter(Boolean), description: d.ds && d.dsText.trim() });
+        var chosenImgs = d.cover ? d.imgs.map(function (i) { return { ref: p.images[i].url }; }) : [];
+        return CWSlide.detail({ brand: p.brand, title: p.title, category: p.category, netto: p.netto, price: p.price, ppu: p.ppu, shop: p.shop,
+            keyMessage: p.keyMessage, heroClaims: p.heroClaims || [], rtb: p.rtb || [], keyIngredients: p.keyIngredients || [], howToUse: p.howToUse || [], skinFinish: p.skinFinish || '' },
+          { images: chosenImgs, brandTitle: d.name, price: d.price, np: d.np, km: d.km, hc: d.hc, rtb: d.rtb, ki: d.ki, htu: d.htu, sf: d.sf });
       }
       var L = list().map(function (p) {
         return { brand: p.brand, title: p.title, price: p.price, netto: p.netto, ppu: p.ppu, keyMessage: p.keyMessage,
@@ -503,20 +520,39 @@ var CWSlide = (function () {
 
     function pickDetail() {
       var p = P[0], d = S.d;
-      var specKeys = [['brandTitle', 'Brand & Title'], ['category', 'Category'], ['netto', 'Netto'], ['price', 'Price'], ['ppu', 'Price per ml/g'], ['shop', 'Shop']];
-      var specOn = specKeys.filter(function (x) { return d[x[0]]; }).length;
-      var txtOn = ['km', 'hc', 'ds'].filter(function (k) { return d[k]; }).length;
+      var colFields = [
+        ['cover', 'Cover image'], ['name', 'Brand & title'],
+        ['price', 'Price'], ['np', 'Netto / ml'],
+        ['km', 'Key message'], ['hc', 'Hero claims'],
+        ['rtb', 'RTB'], ['ki', 'Key ingredients'],
+        ['htu', 'How to use'], ['sf', 'Skin / Finish']
+      ];
+      var colOn = colFields.filter(function (x) { return d[x[0]]; }).length;
+      var qLinks = h('div', { class: 'xp-qlinks' },
+        h('button', { type: 'button', onclick: function () { colFields.forEach(function (x) { d[x[0]] = true; }); if (!d.imgs.length && p.images.length) d.imgs = [0]; paint(); } }, 'All'),
+        h('button', { type: 'button', onclick: function () { colFields.forEach(function (x) { d[x[0]] = false; }); paint(); } }, 'None'));
       return [
-        accSec('imgs', 'PDP images', '(' + d.imgs.length + '/' + p.images.length + ')', [
+        accSec('imgs', 'PDP images', '(' + (d.cover ? d.imgs.length : 0) + '/' + p.images.length + ')', [
           grid('xp-thumbs', p.images.map(function (im, i) {
             var j = d.imgs.indexOf(i);
-            return thumb(im.url, 'xp-th', im.label, j >= 0, short(im.label), String(j + 1), function () { if (j >= 0) d.imgs.splice(j, 1); else d.imgs.push(i); paint(); });
+            return thumb(im.url, 'xp-th', im.label, d.cover && j >= 0, short(im.label), String(j + 1), function () {
+              d.cover = true;
+              if (j >= 0) d.imgs.splice(j, 1); else d.imgs.push(i);
+              if (!d.imgs.length) d.cover = false;
+              paint();
+            });
           })),
           h('span', { class: 'xp-hint' }, 'Corner badge = order on slide.')]),
-        accSec('specs', 'Specs', '(' + specOn + '/' + specKeys.length + ')',
-          grid('xp-g2', specKeys.map(function (x) { return toggleChk(d, x[0], x[1]); }))),
-        accSec('texts', 'Text blocks', '(' + txtOn + '/3)',
-          h('div', { class: 'xp-stack' }, textBlock('km', 'Key message', 2), textBlock('hc', 'Hero claims', 3), textBlock('ds', 'Product description', 3)))
+        accSec('specs', 'Content', '(' + colOn + '/' + colFields.length + ')', [
+          qLinks,
+          grid('xp-g2', colFields.map(function (x) {
+            return chkItem(x[1], d[x[0]], function (val) {
+              d[x[0]] = val;
+              if (x[0] === 'cover' && val && !d.imgs.length && p.images.length) d.imgs = [0];
+              paint();
+            });
+          }))
+        ])
       ];
     }
     function typeOf(n) {
