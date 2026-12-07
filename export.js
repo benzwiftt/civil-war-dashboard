@@ -1,4 +1,4 @@
-/* Civil War – exports (website 1.0.3, 4 Dec 2026)
+/* Civil War – exports (website 1.0.4, 7 Dec 2026)
  * CWX.loadImage(url)       → Promise<{data:'data:image/…;base64,…', w, h, ok}>   never fails: a blocked picture becomes a placeholder
  * CWX.xlsxPictures(urls)   → Promise<[{bytes, ext, w, h, ok}]>                  pictures for Dash.xlsx (opts.images)
  * CWX.openBuilder(cfg)     → opens "Export PPT · build 1 slide" (Product detail, Compare PDP, Compare Description, Claim Matrix)
@@ -6,8 +6,8 @@
  * PptxGenJS (pptxgen.bundle.js, MIT) is loaded only when a slide is downloaded.
  */
 /* Civil War – 1-slide builder layout (shared by the live preview and the .pptx export)
- * CWSlide.detail(p, sel) / CWSlide.compare(list, sel) → { boxes: [...] } on a 13.333 × 7.5 in slide.
- * Box kinds: rect {x,y,w,h,fill,line,r} · text {x,y,w,h,t,size,bold,color,align,valign,caps,italic} · bullets {…,items} · img {x,y,w,h,ref,cap}
+ * CWSlide.detail(p, sel) / CWSlide.compare(list, sel) / CWSlide.pdp(list, sel) → { boxes: [...] } on a 13.333 × 7.5 in slide.
+ * Box kinds: rect {x,y,w,h,fill,line,r} · text {x,y,w,h,t,size,bold,color,align,valign,caps,italic} · bullets {…,items} · img {x,y,w,h,ref}
  * Text is cut to what fits its box, so nothing can overflow or overlap in PowerPoint or in the preview.
  */
 var CWSlide = (function () {
@@ -20,7 +20,6 @@ var CWSlide = (function () {
     var c = s.slice(0, Math.max(1, n - 1)), sp = c.lastIndexOf(' ');
     return (sp > n * 0.6 ? c.slice(0, sp) : c).replace(/[\s,.;:–-]+$/, '') + '…';
   }
-  // cut text to the lines that fit a w × h box at this point size (Arial ≈ 0.52 em average width)
   function fit(t, w, h, size, lh, em) {
     var cpl = Math.max(4, Math.floor(w * 72 / (size * (em || 0.52)))), maxL = Math.max(1, Math.floor(h * 72 / (size * (lh || 1.22))));
     var words = String(t || '').replace(/\s+/g, ' ').trim().split(' '), lines = [], cur = '';
@@ -39,13 +38,12 @@ var CWSlide = (function () {
   function linesNeeded(t, w, size) { return Math.max(1, Math.ceil(String(t || '').length / Math.max(6, Math.floor(w * 72 / (size * 0.52))))); }
   function hFor(lines, size, lh) { return lines * size * (lh || 1.22) / 72; }
   function T(b, o) { o.k = 'text'; b.push(o); }
-  function caps1(t, w, size) {   // one line of capitals, cut by letters
-    var u = String(t || '').toUpperCase().trim(), n = Math.max(3, Math.floor(w * 72 / (size * 0.7 + 1)));   // +1 pt letter spacing per character
+  function caps1(t, w, size) {
+    var u = String(t || '').toUpperCase().trim(), n = Math.max(3, Math.floor(w * 72 / (size * 0.7 + 1)));
     return u.length <= n ? u : u.slice(0, n - 1).trim() + '…';
   }
   function label(b, t, x, y, w) { T(b, { x: x, y: y, w: w, h: 0.2, t: caps1(t, w, 7.5), size: 7.5, bold: true, color: MUTED, caps: true }); }
 
-  // best grid for k square tiles (with a caption under each) inside w × h
   function grid(k, w, h, gap, cap) {
     var best = null;
     for (var c = 1; c <= k; c++) {
@@ -54,17 +52,15 @@ var CWSlide = (function () {
     }
     return best;
   }
-  function imgs(b, refs, caps, x, y, w, h) {
+  function imgs(b, refs, x, y, w, h) {
     var g = grid(refs.length, w, h, 0.18, 0), used = g.c * g.s + (g.c - 1) * 0.18, x0 = x + (w - used) / 2;
-    refs.forEach(function (ref, i) {                     // pictures only: no slide-number captions on the slide
+    refs.forEach(function (ref, i) {
       var cx = x0 + (i % g.c) * (g.s + 0.18), cy = y + Math.floor(i / g.c) * (g.s + 0.18);
       b.push({ k: 'img', x: cx, y: cy, w: g.s, h: g.s, ref: ref });
     });
   }
 
-  /* ---------- one product ----------
-   * p: {brand,title,category,netto,price,ppu,shop,keyMessage,heroClaims[],description}
-   * sel: {images:[{ref,cap}], brandTitle, category, netto, price, ppu, shop, keyMessage, heroClaims, description}  (text fields may be edited strings) */
+  /* ---------- one product ---------- */
   function detail(p, sel) {
     var b = [], y = 0.4;
     if (sel.brandTitle) {
@@ -80,7 +76,7 @@ var CWSlide = (function () {
     if (sel.keyMessage) texts.push('km'); if (sel.heroClaims) texts.push('hc'); if (sel.description) texts.push('ds');
     var k = sel.images.length, right = specs.length || texts.length;
     var iw = k && right ? (k === 1 ? 5.4 : 7.0) : W - 2 * M;
-    if (k) imgs(b, sel.images.map(function (i) { return i.ref; }), sel.images.map(function (i) { return i.cap; }), M, y, iw, bodyH);
+    if (k) imgs(b, sel.images.map(function (i) { return i.ref; }), M, y, iw, bodyH);
     if (!right) return { boxes: b };
     var rx = k ? M + iw + 0.4 : M, rw = W - M - rx, ry = y;
     if (specs.length) {
@@ -95,7 +91,6 @@ var CWSlide = (function () {
     }
     var avail = bottom - ry;
     if (!texts.length || avail < 0.5) return { boxes: b };
-    // heights: key message and claims take what they need (capped), description gets the rest
     var need = {}, gap = 0.16;
     if (sel.keyMessage) need.km = Math.min(1.6, 0.42 + hFor(linesNeeded(sel.keyMessage, rw - 0.3, 15), 15));
     var claims = (sel.heroClaims || []).filter(Boolean);
@@ -123,111 +118,155 @@ var CWSlide = (function () {
     return { boxes: b };
   }
 
-  /* ---------- comparison table on one slide ----------
-   * list: [{brand,title,price,netto,ppu,keyMessage,claims{group:text},images:[ref…]}]
-   * list items may also carry ingredients{name:true|text}
-   * sel: {title, cover, name, price, nettoPpu, keyMessage, bannerNo (0 = off), claims, claimText (show the claim wording next to ✓),
-   *       ingredients (Ingredients & Formula rows), pattern: [{h,t}] (Competitor Pattern box under the table),
-   *       claimOrder / ingOrder: optional row order} */
+  /* ---------- comparison table on one slide (Products across TOP as columns, Parameters down LEFT as rows) ----------
+   * list: [{brand,title,price,netto,ppu,keyMessage,heroClaims[],rtb[],keyIngredients[],howToUse[],skinFinish,claims{group:text},ingredients{name:fn},images:[ref…]}]
+   * sel: {title, cover, name, price, nettoPpu, keyMessage, heroClaims, rtb, keyIngredients, howToUse, skinFinish, bannerNo,
+   *       claims, claimText, ingredients, pattern: [{h,t}], claimOrder, ingOrder} */
   function compare(list, sel) {
     var b = [], y = 0.35, n = list.length;
     if (!n) return { boxes: b };
-    T(b, { x: M, y: y, w: W - 2 * M, h: 0.5, t: fit(sel.title || 'Competitor comparison', W - 2 * M, 0.5, 22), size: 22, bold: true, color: INK });
-    T(b, { x: M, y: y + 0.52, w: W - 2 * M, h: 0.24, t: n + ' products · ' + clip(list.map(function (p) { return p.brand; }).filter(function (v, i, a) { return a.indexOf(v) === i; }).join(', '), 140), size: 10, color: MUTED });
-    y += 0.95;
+    T(b, { x: M, y: y, w: W - 2 * M, h: 0.48, t: fit(sel.title || 'Competitor comparison', W - 2 * M, 0.48, 21), size: 21, bold: true, color: INK });
+    T(b, { x: M, y: y + 0.5, w: W - 2 * M, h: 0.22, t: n + ' products · ' + clip(list.map(function (p) { return p.brand; }).filter(function (v, i, a) { return a.indexOf(v) === i; }).join(', '), 140), size: 9.5, color: MUTED });
+    y += 0.88;
     var lw = 1.35, cw = (W - 2 * M - lw) / n, avail = H - 0.35 - y;
     function union(key) { var g = []; list.forEach(function (p) { Object.keys(p[key] || {}).forEach(function (k) { if (g.indexOf(k) < 0) g.push(k); }); }); return g; }
-    function ordered(key, order) {                       // the website's own row order (by Total) when it is given
+    function ordered(key, order) {
       var u = union(key); if (!order) return u;
       return order.filter(function (k) { return u.indexOf(k) >= 0; });
     }
     var groups = sel.claims ? ordered('claims', sel.claimOrder).slice(0, 15) : [], ingr = sel.ingredients ? ordered('ingredients', sel.ingOrder).slice(0, 12) : [];
-    // Competitor Pattern: a tinted box under the table, up to two lines per point
-    var pat = (sel.pattern || []).filter(function (x) { return x && (x.h || x.t); }).slice(0, 4), patItems = [], patH = 0;
+
+    // Competitor Pattern: horizontal 3-column summary callout box at the bottom of the slide
+    var pat = (sel.pattern || []).filter(function (x) { return x && (x.h || x.t); }).slice(0, 3), patH = 0;
     if (pat.length) {
-      var pw = W - 2 * M - 0.3;
-      patItems = pat.map(function (x) { return fit((x.h ? x.h + ' ' : '') + x.t, pw - 0.2, 2 * 9 * 1.25 / 72, 9); });
-      patH = 0.34 + patItems.reduce(function (t, x) { return t + Math.min(2, linesNeeded(x, pw - 0.2, 9)) * 9 * 1.3 / 72 + 0.05; }, 0);
+      patH = 0.92;
       avail -= patH + 0.12;
     }
-    var img = Math.min(cw - 0.14, 1.75), rows = [];
-    // each row has a natural height and a minimum it may shrink to without text running into the next row
-    if (sel.cover) rows.push({ id: 'cover', h: img + 0.12, min: 0.5, img: true });
-    if (sel.name) rows.push({ id: 'name', h: 0.62, min: 0.46 });
-    if (sel.price) rows.push({ id: 'price', h: 0.36, min: 0.3 });
-    if (sel.nettoPpu) rows.push({ id: 'np', h: 0.5, min: 0.46 });
-    if (sel.keyMessage) rows.push({ id: 'km', h: 0.95, min: 0.46 });
-    if (sel.bannerNo) rows.push({ id: 'banner', h: img + 0.12, min: 0.5, img: true });
-    function matrix(src, label, keys, h, min) {
+
+    var img = Math.min(cw - 0.14, 1.55), rows = [];
+    if (sel.cover) rows.push({ id: 'cover', h: img + 0.1, min: 0.48, img: true });
+    if (sel.name) rows.push({ id: 'name', h: 0.58, min: 0.44 });
+    if (sel.price) rows.push({ id: 'price', h: 0.34, min: 0.28 });
+    if (sel.nettoPpu) rows.push({ id: 'np', h: 0.46, min: 0.42 });
+    if (sel.keyMessage) rows.push({ id: 'km', h: 0.82, min: 0.44 });
+    if (sel.heroClaims) rows.push({ id: 'hc', h: 0.82, min: 0.44 });
+    if (sel.rtb) rows.push({ id: 'rtb', h: 0.82, min: 0.44 });
+    if (sel.keyIngredients) rows.push({ id: 'ki', h: 0.68, min: 0.40 });
+    if (sel.howToUse) rows.push({ id: 'htu', h: 0.72, min: 0.40 });
+    if (sel.skinFinish) rows.push({ id: 'sf', h: 0.44, min: 0.34 });
+    if (sel.bannerNo) rows.push({ id: 'banner', h: img + 0.1, min: 0.48, img: true });
+
+    function matrix(src, labelTxt, keys, h, min) {
       if (!keys.length) return;
-      rows.push({ id: 'hdr', t: label, h: 0.26, min: 0.24, src: src });
+      rows.push({ id: 'hdr', t: labelTxt, h: 0.24, min: 0.22, src: src });
       keys.forEach(function (g) { rows.push({ id: 'cl', src: src, g: g, h: h, min: min }); });
     }
-    matrix('claims', 'Claim matrix', groups, sel.claimText ? 0.44 : 0.3, sel.claimText ? 0.34 : 0.24);
-    matrix('ingredients', 'Ingredients & Formula', ingr, 0.3, 0.24);
+    matrix('claims', 'Claim matrix', groups, sel.claimText ? 0.42 : 0.28, sel.claimText ? 0.32 : 0.22);
+    matrix('ingredients', 'Ingredients & Formula', ingr, 0.28, 0.22);
+
     function total() { return rows.reduce(function (s, r) { return s + r.h; }, 0); }
-    function squeeze(filter) {                           // shrink the chosen rows toward their minimum, just enough to fit
+    function squeeze(filter) {
       var over = total() - avail; if (over <= 0) return;
       var room = rows.filter(filter).reduce(function (s, r) { return s + (r.h - r.min); }, 0); if (room <= 0) return;
       var k = Math.min(1, over / room);
       rows.forEach(function (r) { if (filter(r)) r.h -= (r.h - r.min) * k; });
     }
-    squeeze(function (r) { return r.img; });             // pictures first
-    squeeze(function (r) { return !r.img; });            // then everything else, never below its minimum
-    var dropped = 0;                                     // still too tall: leave out the last matrix rows and say so
+    squeeze(function (r) { return r.img; });
+    squeeze(function (r) { return !r.img; });
+    var dropped = 0;
     while (total() > avail + 0.001) {
       var last = -1; rows.forEach(function (r, i) { if (r.id === 'cl') last = i; });
       if (last < 0) break;
       rows.splice(last, 1); dropped++;
       if (rows[last - 1] && rows[last - 1].id === 'hdr' && (!rows[last] || rows[last].id !== 'cl')) rows.splice(last - 1, 1);
     }
-    var fs = n > 7 ? 8.5 : n > 5 ? 9.5 : 10.5;
-    var LAB = { cover: 'Cover', name: 'Product', price: 'Price', np: 'Netto · per ml/g', km: 'Key message', banner: 'Banner' };
+
+    var fs = n > 7 ? 8.0 : n > 5 ? 9.0 : 10.0;
+    var LAB = {
+      cover: 'Cover',
+      name: 'Product',
+      price: 'Price',
+      np: 'Netto · per ml/g',
+      km: 'Key message',
+      hc: 'Hero claims',
+      rtb: 'RTB',
+      ki: 'Key ingredients',
+      htu: 'How to use',
+      sf: 'Skin / Finish',
+      banner: 'Banner'
+    };
     var x0 = M + lw;
+    function joinArr(arr) { return Array.isArray(arr) && arr.length ? arr.join(' · ') : ''; }
+
     rows.forEach(function (r, ri) {
-      if (r.id === 'hdr') { T(b, { x: M, y: y + r.h - 0.2, w: W - 2 * M, h: 0.18, t: caps1(r.t, W - 2 * M, 7.5), size: 7.5, bold: true, color: PLUM, caps: true }); y += r.h; return; }
+      if (r.id === 'hdr') {
+        T(b, { x: M, y: y + r.h - 0.19, w: W - 2 * M, h: 0.18, t: caps1(r.t, W - 2 * M, 7.5), size: 7.5, bold: true, color: PLUM, caps: true });
+        y += r.h;
+        return;
+      }
       b.push({ k: 'rect', x: M, y: y + r.h - 0.01, w: W - 2 * M, h: 0.01, fill: LINE });
       if (r.id === 'cl') {
         b.push({ k: 'rect', x: M, y: y, w: W - 2 * M, h: r.h - 0.01, fill: ri % 2 ? 'FFFFFF' : 'FBF7FA' });
-        T(b, { x: M + 0.05, y: y + (r.h - 0.2) / 2 + 0.01, w: lw - 0.1, h: 0.2, t: clip(r.g, 18), size: 8.5, bold: true, color: INK });
-      } else T(b, { x: M, y: y + (r.img ? 0.05 : 0.06), w: lw - 0.1, h: 0.2, t: caps1(LAB[r.id], lw - 0.1, 7.5), size: 7.5, bold: true, color: MUTED, caps: true });
+        T(b, { x: M + 0.05, y: y + (r.h - 0.2) / 2 + 0.01, w: lw - 0.1, h: 0.2, t: clip(r.g, 19), size: 8.2, bold: true, color: INK });
+      } else {
+        T(b, { x: M, y: y + (r.img ? 0.05 : 0.06), w: lw - 0.1, h: 0.2, t: caps1(LAB[r.id], lw - 0.1, 7.2), size: 7.2, bold: true, color: MUTED, caps: true });
+      }
       list.forEach(function (p, i) {
         var cx = x0 + i * cw + 0.07, w = cw - 0.14;
         if (r.img) {
-          var s = Math.min(w, r.h - 0.12), ref = r.id === 'cover' ? p.images[0] : p.images[sel.bannerNo - 1];
-          if (ref == null) b.push({ k: 'rect', x: cx + (w - s) / 2, y: y + 0.06, w: s, h: s, fill: 'FBF7FA', r: 0.06 });
-          else b.push({ k: 'img', x: cx + (w - s) / 2, y: y + 0.06, w: s, h: s, ref: ref });
+          var s = Math.min(w, r.h - 0.1), ref = r.id === 'cover' ? p.images[0] : p.images[sel.bannerNo - 1];
+          if (ref == null) b.push({ k: 'rect', x: cx + (w - s) / 2, y: y + 0.05, w: s, h: s, fill: 'FBF7FA', r: 0.06 });
+          else b.push({ k: 'img', x: cx + (w - s) / 2, y: y + 0.05, w: s, h: s, ref: ref });
         } else if (r.id === 'name') {
-          T(b, { x: cx, y: y + 0.05, w: w, h: 0.18, t: caps1(p.brand, w, 7.5), size: 7.5, bold: true, color: PLUM, caps: true });
-          T(b, { x: cx, y: y + 0.22, w: w, h: r.h - 0.24, t: fit(p.title, w, r.h - 0.24, fs), size: fs, bold: true, color: INK });
-        } else if (r.id === 'price') T(b, { x: cx, y: y + 0.07, w: w, h: r.h - 0.1, t: p.price || '—', size: fs + 1, bold: true, color: INK });
-        else if (r.id === 'np') {
-          T(b, { x: cx, y: y + 0.05, w: w, h: 0.2, t: p.netto || '—', size: fs, color: INK });
-          T(b, { x: cx, y: y + 0.24, w: w, h: 0.22, t: p.ppu || '—', size: fs, bold: true, color: PLUM });
-        } else if (r.id === 'km') T(b, { x: cx, y: y + 0.06, w: w, h: r.h - 0.1, t: fit(p.keyMessage || '—', w, r.h - 0.1, fs - 0.5), size: fs - 0.5, color: INK });
-        else if (r.id === 'cl') {
+          T(b, { x: cx, y: y + 0.04, w: w, h: 0.17, t: caps1(p.brand, w, 7.2), size: 7.2, bold: true, color: PLUM, caps: true });
+          T(b, { x: cx, y: y + 0.21, w: w, h: r.h - 0.23, t: fit(p.title, w, r.h - 0.23, fs), size: fs, bold: true, color: INK });
+        } else if (r.id === 'price') {
+          T(b, { x: cx, y: y + 0.06, w: w, h: r.h - 0.09, t: p.price || '—', size: fs + 0.5, bold: true, color: INK });
+        } else if (r.id === 'np') {
+          T(b, { x: cx, y: y + 0.04, w: w, h: 0.19, t: p.netto || '—', size: fs - 0.5, color: INK });
+          T(b, { x: cx, y: y + 0.22, w: w, h: 0.21, t: p.ppu || '—', size: fs - 0.5, bold: true, color: PLUM });
+        } else if (r.id === 'km') {
+          T(b, { x: cx, y: y + 0.05, w: w, h: r.h - 0.09, t: fit(p.keyMessage || '—', w, r.h - 0.09, fs - 0.5), size: fs - 0.5, color: INK });
+        } else if (r.id === 'hc') {
+          var hcTxt = joinArr(p.heroClaims);
+          T(b, { x: cx, y: y + 0.05, w: w, h: r.h - 0.09, t: fit(hcTxt || '—', w, r.h - 0.09, fs - 0.7), size: fs - 0.7, color: INK });
+        } else if (r.id === 'rtb') {
+          var rtbTxt = joinArr(p.rtb);
+          T(b, { x: cx, y: y + 0.05, w: w, h: r.h - 0.09, t: fit(rtbTxt || '—', w, r.h - 0.09, fs - 0.7), size: fs - 0.7, color: INK });
+        } else if (r.id === 'ki') {
+          var kiTxt = joinArr(p.keyIngredients);
+          T(b, { x: cx, y: y + 0.05, w: w, h: r.h - 0.09, t: fit(kiTxt || '—', w, r.h - 0.09, fs - 0.7), size: fs - 0.7, color: INK });
+        } else if (r.id === 'htu') {
+          var htuTxt = joinArr(p.howToUse);
+          T(b, { x: cx, y: y + 0.05, w: w, h: r.h - 0.09, t: fit(htuTxt || '—', w, r.h - 0.09, fs - 0.7), size: fs - 0.7, color: INK });
+        } else if (r.id === 'sf') {
+          T(b, { x: cx, y: y + 0.06, w: w, h: r.h - 0.09, t: fit(p.skinFinish || '—', w, r.h - 0.09, fs - 0.5), size: fs - 0.5, color: INK });
+        } else if (r.id === 'cl') {
           var has = p[r.src] && p[r.src][r.g], words = r.src === 'claims' && sel.claimText && typeof has === 'string' && has;
-          if (words) T(b, { x: cx, y: y + 0.04, w: w, h: r.h - 0.07, t: '✓ ' + fit(words, w - 0.15, r.h - 0.07, 8.5), size: 8.5, bold: true, color: PLUM, align: 'center' });
-          else T(b, { x: cx, y: y + (r.h - 0.2) / 2 + 0.01, w: w, h: 0.2, t: has ? '✓' : '–', size: 11, bold: !!has, color: has ? PLUM : 'C9BEC6', align: 'center' });
+          if (words) T(b, { x: cx, y: y + 0.04, w: w, h: r.h - 0.07, t: '✓ ' + fit(words, w - 0.15, r.h - 0.07, 8.2), size: 8.2, bold: true, color: PLUM, align: 'center' });
+          else T(b, { x: cx, y: y + (r.h - 0.2) / 2 + 0.01, w: w, h: 0.2, t: has ? '✓' : '–', size: 10.5, bold: !!has, color: has ? PLUM : 'C9BEC6', align: 'center' });
         }
       });
       y += r.h;
     });
-    if (patItems.length) {
-      var py = Math.max(y + 0.12, H - 0.35 - patH);
+
+    if (pat.length) {
+      var py = Math.max(y + 0.1, H - 0.35 - patH);
       b.push({ k: 'rect', x: M, y: py, w: W - 2 * M, h: patH, fill: TINT, r: 0.08 });
-      T(b, { x: M + 0.15, y: py + 0.08, w: W - 2 * M - 0.3, h: 0.2, t: 'COMPETITOR PATTERN', size: 7.5, bold: true, color: PLUM, caps: true });
-      b.push({ k: 'bullets', x: M + 0.15, y: py + 0.3, w: W - 2 * M - 0.3, h: patH - 0.34, size: 9, color: INK, items: patItems });
+      b.push({ k: 'rect', x: M + 0.12, y: py + 0.12, w: 0.92, h: 0.22, fill: PLUM, r: 0.05 });
+      T(b, { x: M + 0.12, y: py + 0.15, w: 0.92, h: 0.18, t: '✨ AI PATTERN', size: 7.2, bold: true, color: 'FFFFFF', align: 'center' });
+      var px0 = M + 1.16, pwTotal = W - 2 * M - 1.28, colW = pwTotal / pat.length;
+      pat.forEach(function (item, idx) {
+        var cx = px0 + idx * colW;
+        var headTxt = String(item.h || '').replace(/:$/, '');
+        T(b, { x: cx, y: py + 0.1, w: colW - 0.14, h: 0.18, t: fit(headTxt, colW - 0.14, 0.18, 8.2), size: 8.2, bold: true, color: PLUM });
+        T(b, { x: cx, y: py + 0.28, w: colW - 0.14, h: patH - 0.36, t: fit(item.t, colW - 0.14, patH - 0.36, 8.0, 1.18), size: 8.0, color: INK, lh: 1.18 });
+      });
     }
     return { boxes: b, dropped: dropped };
   }
 
-  /* ---------- visual PDP comparison: banner pictures side by side, per product (pictures only, no slide-number labels) ----------
-   * list: [{brand,title,price,images:[ref…]}]
-   * sel: {title, label (brand & name), price,
-   *       slides:[1-based numbers]            → same slides for every product, or
-   *       perProduct:[[1-based numbers] per product in list] → any combination per product (products with none are left out)}
-   * One row per product or one column per product, whichever gives bigger pictures. */
+  /* ---------- visual PDP comparison: Products on the LEFT as rows, banners side by side ---------- */
   function pdp(list, sel) {
     var b = [];
     var rows = list.map(function (p, i) {
@@ -240,8 +279,7 @@ var CWSlide = (function () {
     T(b, { x: M, y: 0.35, w: W - 2 * M, h: 0.5, t: fit(sel.title || 'Visual PDP comparison', W - 2 * M, 0.5, 22), size: 22, bold: true, color: INK });
     T(b, { x: M, y: 0.87, w: W - 2 * M, h: 0.24, t: n + (n === 1 ? ' product · ' : ' products · ') + clip(rows.map(function (r) { return r.p.brand; }).filter(function (v, i, a) { return a.indexOf(v) === i; }).join(', '), 140), size: 10, color: MUTED });
     var top = 1.3, avail = H - 0.35 - top, aw = W - 2 * M, g = 0.14, lab = sel.label || sel.price;
-    var lwA = lab ? 1.9 : 0, sA = Math.min((aw - lwA - (k - 1) * g) / k, (avail - (n - 1) * g) / n);
-    var hdB = lab ? 0.62 : 0, sB = Math.min((aw - (n - 1) * g) / n, (avail - hdB - (k - 1) * g) / k);
+    var lwA = lab ? 2.05 : 0, sA = Math.min((aw - lwA - (k - 1) * g) / k, (avail - (n - 1) * g) / n);
     function prodLabel(p, x, y, w, h, fs) {
       var yy = y;
       if (sel.label) {
@@ -252,28 +290,18 @@ var CWSlide = (function () {
       if (sel.price) T(b, { x: x, y: yy, w: w, h: 0.22, t: p.price || '—', size: fs, bold: true, color: PLUM });
     }
     function tile(ref, x, y, size) {
-      if (ref == null) b.push({ k: 'rect', x: x, y: y, w: size, h: size, fill: 'FBF7FA', r: 0.06 });   // this product has no such slide
+      if (ref == null) b.push({ k: 'rect', x: x, y: y, w: size, h: size, fill: 'FBF7FA', r: 0.06 });
       else b.push({ k: 'img', x: x, y: y, w: size, h: size, ref: ref });
     }
-    if (sA >= sB) {                                       // a row per product
-      var s = sA, used = lwA + k * s + (k - 1) * g, x0 = M + (aw - used) / 2;
-      rows.forEach(function (r, i) {
-        var y = top + i * (s + g);
-        if (lab) prodLabel(r.p, x0, y + 0.04, lwA - 0.15, Math.min(s, 1.2), s < 0.9 ? 8.5 : 10);
-        r.refs.forEach(function (ref, j) { tile(ref, x0 + lwA + j * (s + g), y, s); });
-      });
-    } else {                                              // a column per product
-      var s2 = sB, used2 = n * s2 + (n - 1) * g, x1 = M + (aw - used2) / 2;
-      rows.forEach(function (r, i) {
-        var x = x1 + i * (s2 + g);
-        if (lab) prodLabel(r.p, x, top, s2, hdB, s2 < 1.4 ? 8.5 : 10);
-        r.refs.forEach(function (ref, j) { tile(ref, x, top + hdB + j * (s2 + g), s2); });
-      });
-    }
+    var s = Math.max(0.45, sA), used = lwA + k * s + (k - 1) * g, x0 = M + Math.max(0, (aw - used) / 2);
+    rows.forEach(function (r, i) {
+      var y = top + i * (s + g);
+      if (lab) prodLabel(r.p, x0, y + 0.04, lwA - 0.15, Math.min(s, 1.25), s < 0.9 ? 8.5 : 10);
+      r.refs.forEach(function (ref, j) { tile(ref, x0 + lwA + j * (s + g), y, s); });
+    });
     return { boxes: b };
   }
 
-  // draw boxes into a PptxGenJS slide; images: ref → {data,w,h}
   function toPptx(pres, slide, boxes, images) {
     boxes.forEach(function (o) {
       if (o.k === 'rect') slide.addShape(o.r ? pres.ShapeType.roundRect : pres.ShapeType.rect, { x: o.x, y: o.y, w: o.w, h: o.h, fill: { color: o.fill }, line: { color: o.fill, width: 0 }, rectRadius: o.r || 0 });
@@ -295,7 +323,6 @@ var CWSlide = (function () {
   'use strict';
   var h = Dash.h;
 
-  // ---------- pictures: Storage copies load fine; a host that refuses (CORS) gives a placeholder instead of an error ----------
   var cache = {};
   function placeholder(label) {
     var c = document.createElement('canvas'); c.width = 600; c.height = 600;
@@ -307,7 +334,7 @@ var CWSlide = (function () {
     g.fillStyle = '#6B6470'; g.font = '500 24px sans-serif'; g.fillText(String(label || 'Blocked by the image host').slice(0, 34), 300, 424);
     return { data: c.toDataURL('image/png'), w: 600, h: 600, ok: false };
   }
-  function toJpeg(img) {                                   // re-encode (webp, gif…) as JPEG that Office opens; throws if the canvas is tainted
+  function toJpeg(img) {
     var w = img.naturalWidth || img.width, hh = img.naturalHeight || img.height, max = 1400;
     if (Math.max(w, hh) > max) { var k = max / Math.max(w, hh); w = Math.round(w * k); hh = Math.round(hh * k); }
     var c = document.createElement('canvas'); c.width = w; c.height = hh;
@@ -340,7 +367,6 @@ var CWSlide = (function () {
     return p;
   }
   function b64bytes(b64) { var s = atob(b64), out = new Uint8Array(s.length); for (var i = 0; i < s.length; i++) out[i] = s.charCodeAt(i); return out; }
-  // a few at a time (a big library can have hundreds), with progress
   async function xlsxPictures(urls, onStep) {
     var out = new Array(urls.length), next = 0, done = 0;
     async function worker() {
@@ -354,7 +380,6 @@ var CWSlide = (function () {
     return out;
   }
 
-  // ---------- PptxGenJS, loaded the first time a slide is downloaded ----------
   var libP = null;
   function pptxLib() {
     if (window.PptxGenJS) return Promise.resolve(window.PptxGenJS);
@@ -367,16 +392,9 @@ var CWSlide = (function () {
     return libP;
   }
 
-
-  // ---------- "Export PPT · build 1 slide" ----------
-  // cfg.kind: 'detail' (one product) or 'compare'.  cfg.tab (compare): 'pdp' | 'full' | 'claim'.
-  // cfg.products: [{key, brand, title, category, netto, price, ppu, shop, keyMessage, heroClaims[], description,
-  //                 images:[{url,label}], types:{index: 'Ingredients'…}, claims{label: phrase}, ingredients{name: fn}}]
-  // cfg.matrix (compare): {claimsReady, claimNote, claimOrder, ingOrder, pattern:[{h,t}], formula (Ingredients & Formula sub-tab)}
   var open = null;
   function clip(s, n) { return CWSlide.clip(s, n); }
   function short(label) { return String(label).replace(/^Slide /, '').replace(/^Desc /, 'D'); }
-  function slug(s) { s = String(s).normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, ''); return s.length > 50 ? s.slice(0, 50).replace(/-[^-]*$/, '') : s; }
 
   function openBuilder(cfg) {
     if (open) open.close();
@@ -390,8 +408,9 @@ var CWSlide = (function () {
       prods: keys.slice(),
       v: { mode: 'same', slides: [1, 3, 5].filter(function (n) { return n <= maxImg; }), per: {}, title: 'Visual PDP comparison', label: true, price: false },
       c: cfg.tab === 'claim'
-        ? { title: m.formula ? 'Ingredients & formula' : 'Claim matrix', cover: true, name: true, price: false, np: false, km: false, banner: 0, claims: !m.formula && !!m.claimsReady, words: false, ingr: !!m.formula, pattern: false }
-        : { title: 'Competitor comparison', cover: true, name: true, price: true, np: true, km: true, banner: 0, claims: false, words: false, ingr: false, pattern: false },
+        ? { title: m.formula ? 'Ingredients & formula' : 'Claim matrix', cover: true, name: true, price: false, np: false, km: false, hc: false, rtb: false, ki: false, htu: false, sf: false, banner: 0, claims: !m.formula && !!m.claimsReady, words: false, ingr: !!m.formula, pattern: !!(m.pattern && m.pattern.length) }
+        : { title: 'Competitor comparison', cover: true, name: true, price: true, np: true, km: true, hc: false, rtb: false, ki: false, htu: false, sf: false, banner: 0, claims: false, words: false, ingr: false, pattern: false },
+      fold: { prods: false, imgs: true, specs: true, texts: true, rows: true, matrix: true, pdpMode: true, pdpLabels: true },
       busy: false
     };
     P.forEach(function (p) { S.v.per[p.key] = p.images.length ? [1] : []; });
@@ -402,26 +421,48 @@ var CWSlide = (function () {
       if (tab === 'detail') {
         var p = P[0], d = S.d;
         return CWSlide.detail({ brand: p.brand, title: p.title, category: p.category, netto: p.netto, price: p.price, ppu: p.ppu, shop: p.shop },
-          { images: d.imgs.map(function (i) { return { ref: p.images[i].url, cap: '' }; }), brandTitle: d.brandTitle, category: d.category, netto: d.netto, price: d.price, ppu: d.ppu, shop: d.shop,
+          { images: d.imgs.map(function (i) { return { ref: p.images[i].url }; }), brandTitle: d.brandTitle, category: d.category, netto: d.netto, price: d.price, ppu: d.ppu, shop: d.shop,
             keyMessage: d.km && d.kmText.trim(), heroClaims: d.hc && d.hcText.split('\n').map(function (x) { return x.trim(); }).filter(Boolean), description: d.ds && d.dsText.trim() });
       }
       var L = list().map(function (p) {
-        return { brand: p.brand, title: p.title, price: p.price, netto: p.netto, ppu: p.ppu, keyMessage: p.keyMessage, claims: p.claims, ingredients: p.ingredients,
-          images: p.images.map(function (x) { return x.url; }) };
+        return { brand: p.brand, title: p.title, price: p.price, netto: p.netto, ppu: p.ppu, keyMessage: p.keyMessage,
+          heroClaims: p.heroClaims || [], rtb: p.rtb || [], keyIngredients: p.keyIngredients || [], howToUse: p.howToUse || [], skinFinish: p.skinFinish || '',
+          claims: p.claims, ingredients: p.ingredients, images: p.images.map(function (x) { return x.url; }) };
       });
       if (tab === 'pdp') {
         var v = S.v, per = v.mode === 'per';
         return CWSlide.pdp(L, { title: v.title, label: v.label, price: v.price, slides: per ? null : v.slides, perProduct: per ? list().map(function (p) { return v.per[p.key] || []; }) : null });
       }
       var c = S.c;
-      return CWSlide.compare(L, { title: c.title, cover: c.cover, name: c.name, price: c.price, nettoPpu: c.np, keyMessage: c.km, bannerNo: c.banner,
+      return CWSlide.compare(L, { title: c.title, cover: c.cover, name: c.name, price: c.price, nettoPpu: c.np, keyMessage: c.km,
+        heroClaims: c.hc, rtb: c.rtb, keyIngredients: c.ki, howToUse: c.htu, skinFinish: c.sf, bannerNo: c.banner,
         claims: c.claims, claimText: c.words, claimOrder: m.claimOrder, ingredients: c.ingr, ingOrder: m.ingOrder, pattern: c.pattern ? m.pattern : null });
     }
 
-    // ----- pieces of the left panel -----
-    function sec(title, right, body) { return h('section', { class: 'xp-sec' }, h('h4', null, h('span', null, title), right ? h('span', null, right) : null), body); }
-    function pill(label, on, pick, extra) {
-      return h('button', Object.assign({ type: 'button', class: 'xp-pill', 'aria-pressed': String(!!on), title: label, onclick: pick }, extra || {}), (on ? '✓ ' : '') + label);
+    // ----- compact accordion & 2-column mini-checkbox helpers -----
+    function accSec(key, title, countTxt, body, extraCls) {
+      var isOpen = !!S.fold[key];
+      var hdr = h('button', { type: 'button', class: 'xp-acc-hd', 'aria-expanded': String(isOpen), onclick: function () { S.fold[key] = !S.fold[key]; paint(); } },
+        h('span', { class: 'xp-acc-t' }, h('b', null, title), countTxt ? h('em', null, countTxt) : null),
+        h('span', { class: 'xp-acc-arr', 'aria-hidden': 'true' }, isOpen ? '▴' : '▾'));
+      return h('section', { class: 'xp-acc' + (isOpen ? ' open' : '') + (extraCls ? ' ' + extraCls : '') }, hdr, isOpen ? h('div', { class: 'xp-acc-bd' }, body) : null);
+    }
+    function chkItem(label, on, onToggle, disabledNote) {
+      var cb = h('input', { type: 'checkbox', disabled: !!disabledNote });
+      cb.checked = !!on;
+      if (!disabledNote) {
+        cb.addEventListener('change', function () { onToggle(cb.checked); });
+      }
+      return h('label', { class: 'xp-chk' + (disabledNote ? ' off' : ''), title: disabledNote || label },
+        cb, h('span', null, label));
+    }
+    function toggleChk(obj, k, label, disabledNote) {
+      return chkItem(label, obj[k], function (val) {
+        obj[k] = val;
+        if (k === 'words' && obj.words) obj.claims = true;
+        if (k === 'claims' && !obj.claims) obj.words = false;
+        paint();
+      }, disabledNote);
     }
     function grid(cls, kids) { return h('div', { class: cls }, kids); }
     function thumb(url, cls, label, on, badge, order, pick) {
@@ -431,7 +472,7 @@ var CWSlide = (function () {
     function titleBox(val, set) {
       var i = h('input', { class: 'xp-in', type: 'text', id: 'xp-title', 'aria-label': 'Slide title', maxlength: '120' }); i.value = val;
       i.addEventListener('input', function () { set(i.value); paintStage(); });
-      return i;
+      return h('div', { class: 'xp-tsec' }, h('label', { class: 'xp-tlbl', for: 'xp-title' }, 'Slide title'), i);
     }
     function textBlock(key, label, rows) {
       var d = S.d, cb = h('input', { type: 'checkbox' }); cb.checked = !!d[key];
@@ -443,39 +484,42 @@ var CWSlide = (function () {
       }
       return h('div', { class: 'xp-tb' }, h('label', null, cb, label), ta);
     }
-    function togglePill(obj, k, label, disabledNote) {
-      return pill(label, obj[k], function () {
-        if (disabledNote) return;
-        obj[k] = !obj[k];
-        if (k === 'words' && obj.words) obj.claims = true;
-        if (k === 'claims' && !obj.claims) obj.words = false;
-        paint();
-      }, disabledNote ? { 'aria-disabled': 'true', title: disabledNote, class: 'xp-pill off' } : null);
-    }
-    function prodPills() {
-      return grid('xp-chips', P.map(function (p) {
-        return pill(p.brand + ' · ' + p.title, S.prods.indexOf(p.key) >= 0, function () {
+    function prodAcc() {
+      var tools = h('div', { class: 'xp-qlinks' },
+        h('button', { type: 'button', onclick: function () { S.prods = keys.slice(); paint(); } }, 'All'),
+        h('button', { type: 'button', onclick: function () { S.prods = [keys[0]]; paint(); } }, 'First only'));
+      var listEl = h('div', { class: 'xp-plist' }, P.map(function (p) {
+        var on = S.prods.indexOf(p.key) >= 0;
+        return chkItem(p.brand + ' · ' + p.title, on, function (val) {
           var a = S.prods, j = a.indexOf(p.key);
-          if (j >= 0) { if (a.length > 1) a.splice(j, 1); } else a.push(p.key);
-          a.sort(function (x, y) { return keys.indexOf(x) - keys.indexOf(y); }); paint();
+          if (!val) { if (a.length > 1 && j >= 0) a.splice(j, 1); }
+          else if (j < 0) a.push(p.key);
+          a.sort(function (x, y) { return keys.indexOf(x) - keys.indexOf(y); });
+          paint();
         });
       }));
+      return accSec('prods', 'Products', '(' + S.prods.length + '/' + P.length + ')', [tools, listEl]);
     }
 
     function pickDetail() {
       var p = P[0], d = S.d;
+      var specKeys = [['brandTitle', 'Brand & Title'], ['category', 'Category'], ['netto', 'Netto'], ['price', 'Price'], ['ppu', 'Price per ml/g'], ['shop', 'Shop']];
+      var specOn = specKeys.filter(function (x) { return d[x[0]]; }).length;
+      var txtOn = ['km', 'hc', 'ds'].filter(function (k) { return d[k]; }).length;
       return [
-        sec('PDP images', d.imgs.length + ' of ' + p.images.length + ' picked', [
+        accSec('imgs', 'PDP images', '(' + d.imgs.length + '/' + p.images.length + ')', [
           grid('xp-thumbs', p.images.map(function (im, i) {
             var j = d.imgs.indexOf(i);
             return thumb(im.url, 'xp-th', im.label, j >= 0, short(im.label), String(j + 1), function () { if (j >= 0) d.imgs.splice(j, 1); else d.imgs.push(i); paint(); });
           })),
-          h('span', { class: 'xp-hint' }, 'Bottom number = picture, corner number = order on the slide.')]),
-        sec('Specs', null, grid('xp-g3', [['brandTitle', 'Brand & Title'], ['category', 'Category'], ['netto', 'Netto'], ['price', 'Price'], ['ppu', 'Price per ml/g'], ['shop', 'Shop']].map(function (x) { return togglePill(d, x[0], x[1]); }))),
-        sec('Text blocks', null, h('div', { class: 'xp-stack' }, textBlock('km', 'Key message', 2), textBlock('hc', 'Hero claims', 3), textBlock('ds', 'Product description', 3)))
+          h('span', { class: 'xp-hint' }, 'Corner badge = order on slide.')]),
+        accSec('specs', 'Specs', '(' + specOn + '/' + specKeys.length + ')',
+          grid('xp-g2', specKeys.map(function (x) { return toggleChk(d, x[0], x[1]); }))),
+        accSec('texts', 'Text blocks', '(' + txtOn + '/3)',
+          h('div', { class: 'xp-stack' }, textBlock('km', 'Key message', 2), textBlock('hc', 'Hero claims', 3), textBlock('ds', 'Product description', 3)))
       ];
     }
-    function typeOf(n) {      // "Ingredients" etc. when AI slide types were detected for a chosen product
+    function typeOf(n) {
       var lp = list();
       for (var i = 0; i < lp.length; i++) { var t = lp[i].types && lp[i].types[n - 1]; if (t) return t; }
       return '';
@@ -483,9 +527,10 @@ var CWSlide = (function () {
     function pickPdp() {
       var v = S.v, per = v.mode === 'per', lp = list();
       function modeBtn(k, label) { return h('button', { type: 'button', 'aria-pressed': String(v.mode === k), onclick: function () { v.mode = k; paint(); } }, label); }
-      var out = [sec('Slide title', null, titleBox(v.title, function (t) { v.title = t; })),
-        sec('How to pick images', null, h('div', { class: 'xp-seg', role: 'group', 'aria-label': 'How to pick images' }, modeBtn('same', 'Same slide for all'), modeBtn('per', 'Pick per product')))];
+      var imgBody = [h('div', { class: 'xp-seg', role: 'group', 'aria-label': 'How to pick images' }, modeBtn('same', 'Same slide for all'), modeBtn('per', 'Pick per product'))];
+      var imgCount = '';
       if (!per) {
+        imgCount = '(' + v.slides.length + ' picked)';
         var tiles = [];
         for (var n = 1; n <= maxImg; n++) (function (n) {
           var j = v.slides.indexOf(n), t = typeOf(n), lab = (P[0].images[n - 1] ? P[0].images[n - 1].label : 'Slide ' + n) + (t ? ' · ' + t : '');
@@ -493,10 +538,10 @@ var CWSlide = (function () {
             h('span', { class: 'sw' }, lp.slice(0, 4).map(function (p) { return h('i', null, p.images[n - 1] ? Dash.img(p.images[n - 1].url, '') : null); })),
             h('span', { class: 'vt' }, lab), j >= 0 ? h('span', { class: 'xp-o' }, String(j + 1)) : null));
         })(n);
-        out.push(sec('Banner slides', v.slides.length + ' picked', [grid('xp-vgrid', tiles), h('span', { class: 'xp-hint' }, 'Number = order on the slide. Each tile shows that slide for the chosen products.')]));
+        imgBody.push(grid('xp-vgrid', tiles));
       } else {
         var total = 0;
-        out.push(sec('Images per product', null, h('div', { class: 'xp-stack' }, lp.map(function (p) {
+        imgBody.push(h('div', { class: 'xp-stack' }, lp.map(function (p) {
           var picks = v.per[p.key] || (v.per[p.key] = []); total += picks.length;
           return h('div', { class: 'xp-prow' }, h('div', { class: 'hd' }, h('b', null, p.brand + ' · ' + p.title), h('span', null, picks.length + ' picked')),
             grid('xp-thumbs', p.images.map(function (im, i) {
@@ -505,33 +550,63 @@ var CWSlide = (function () {
                 var j = picks.indexOf(num); if (j >= 0) picks.splice(j, 1); else { picks.push(num); picks.sort(function (a, b) { return a - b; }); } paint();
               });
             })));
-        }))));
-        out.push(h('span', { class: 'xp-hint' }, 'Products with nothing picked are left off the slide.'));
+        })));
+        imgCount = '(' + total + ' total)';
       }
-      out.push(sec('Products', S.prods.length + ' of ' + P.length, prodPills()));
-      out.push(sec('Labels', null, grid('xp-g2', [togglePill(v, 'label', 'Brand & title'), togglePill(v, 'price', 'Price')])));
-      return out;
+      var labOn = (v.label ? 1 : 0) + (v.price ? 1 : 0);
+      return [
+        titleBox(v.title, function (t) { v.title = t; }),
+        prodAcc(),
+        accSec('pdpMode', 'PDP images', imgCount, imgBody),
+        accSec('pdpLabels', 'Labels', '(' + labOn + '/2)', grid('xp-g2', [toggleChk(v, 'label', 'Brand & title'), toggleChk(v, 'price', 'Price')]))
+      ];
     }
     function pickTable() {
-      var c = S.c, noClaims = m.claimsReady ? '' : (m.claimNote || 'Open the Claim Matrix tab and run ✨ Analyze Claims Matrix first.');
-      var noPattern = m.pattern && m.pattern.length ? '' : noClaims || 'No Competitor Pattern for these products yet.';
+      var c = S.c, noClaims = m.claimsReady ? '' : (m.claimNote || 'Open Claim Matrix tab & run ✨ Analyze Claims Matrix first.');
+      var noPattern = m.pattern && m.pattern.length ? '' : (noClaims || 'No Competitor Pattern generated yet.');
+      var rowFields = [
+        ['cover', 'Cover image'], ['name', 'Brand & title'],
+        ['price', 'Price'], ['np', 'Netto / ml'],
+        ['km', 'Key message'], ['hc', 'Hero claims'],
+        ['rtb', 'RTB'], ['ki', 'Key ingredients'],
+        ['htu', 'How to use'], ['sf', 'Skin / Finish']
+      ];
+      var rowOn = rowFields.filter(function (x) { return c[x[0]]; }).length;
+      var qLinks = h('div', { class: 'xp-qlinks' },
+        h('button', { type: 'button', onclick: function () { rowFields.forEach(function (x) { c[x[0]] = true; }); paint(); } }, 'All'),
+        h('button', { type: 'button', onclick: function () { rowFields.forEach(function (x) { c[x[0]] = false; }); paint(); } }, 'None'));
+
       var bans = [h('button', { type: 'button', class: 'xp-pill', 'aria-pressed': String(c.banner === 0), onclick: function () { c.banner = 0; paint(); } }, 'Off')];
       for (var n = 2; n <= Math.min(8, maxImg); n++) (function (n) { bans.push(h('button', { type: 'button', class: 'xp-pill', 'aria-pressed': String(c.banner === n), title: 'Slide ' + n, onclick: function () { c.banner = n; paint(); } }, String(n))); })(n);
+      var bannerRow = h('div', { class: 'xp-subrow' }, h('span', { class: 'xp-sublbl' }, 'Extra banner slide'), grid('xp-g6', bans));
+
+      var matOn = (c.claims ? 1 : 0) + (c.ingr ? 1 : 0) + (c.pattern ? 1 : 0);
+      var matBody = [
+        grid('xp-g2', [
+          toggleChk(c, 'claims', 'Claim matrix', noClaims),
+          toggleChk(c, 'ingr', 'Ingredients & Formula'),
+          toggleChk(c, 'pattern', 'Competitor Pattern', noPattern),
+          toggleChk(c, 'words', 'Claim wording', noClaims)
+        ]),
+        noClaims ? h('span', { class: 'xp-hint' }, noClaims) : null
+      ];
+
       return [
-        sec('Slide title', null, titleBox(c.title, function (t) { c.title = t; })),
-        sec('Products', S.prods.length + ' of ' + P.length, [prodPills(), S.prods.length > 6 ? h('span', { class: 'xp-hint warn' }, 'More than 6 products makes the text small.') : null]),
-        sec('Product rows', null, grid('xp-g2', [['cover', 'Cover image'], ['name', 'Brand & title'], ['price', 'Price'], ['np', 'Netto / ml'], ['km', 'Key message']].map(function (x) { return togglePill(c, x[0], x[1]); }))),
-        sec('Extra banner slide', null, grid('xp-g6', bans)),
-        sec('Matrix & AI rows', null, [grid('xp-g2', [togglePill(c, 'claims', 'Claim matrix', noClaims), togglePill(c, 'words', 'Claim wording', noClaims),
-          togglePill(c, 'ingr', 'Ingredients & Formula'), togglePill(c, 'pattern', 'Competitor Pattern', noPattern)]),
-          noClaims ? h('span', { class: 'xp-hint' }, noClaims) : null])
+        titleBox(c.title, function (t) { c.title = t; }),
+        prodAcc(),
+        accSec('rows', 'Columns', '(' + rowOn + '/' + rowFields.length + ')', [
+          qLinks,
+          grid('xp-g2', rowFields.map(function (x) { return toggleChk(c, x[0], x[1]); })),
+          bannerRow
+        ]),
+        accSec('matrix', 'Matrix & AI', '(' + matOn + '/3)', matBody)
       ];
     }
 
-    // ----- live preview: the same boxes the .pptx gets -----
     var stage = h('div', { class: 'xp-stage', 'aria-label': 'Slide preview' }), est = h('div', { class: 'xp-est', role: 'status' });
     var pick = h('div', { class: 'xp-pick' }), go = h('button', { type: 'button', class: 'btn primary' }, 'Download 1-Slide .pptx');
-    var sub = h('div', { class: 'xp-sub' });
+    var cancelBtn = h('button', { type: 'button', class: 'btn', onclick: function () { if (!S.busy) close(); } }, 'Cancel');
+    var sub = h('span', { class: 'xp-sub' });
     function paintStage() {
       var L = layout(), k = (stage.clientWidth || 800) / CWSlide.W, pics = 0;
       stage.textContent = '';
@@ -553,17 +628,21 @@ var CWSlide = (function () {
         }
       });
       if (!L.boxes.length) stage.appendChild(h('div', { class: 'xp-empty' }, 'Pick at least one item on the left'));
-      est.textContent = L.boxes.length ? '1 slide · ' + Dash.pluralize(pics, 'picture', 'pictures') + (L.dropped ? ' · ' + L.dropped + " more matrix rows didn't fit: switch off a row to make room" : '') : '';
+      est.textContent = L.boxes.length
+        ? '1 slide · ' + Dash.pluralize(pics, 'picture', 'pictures') + ' · 16:9 · pictures only, no slide captions' + (L.dropped ? ' · ' + L.dropped + " matrix rows didn't fit" : '')
+        : '';
       go.disabled = S.busy || !L.boxes.length;
     }
     function paint() {
       var keep = document.activeElement && pick.contains(document.activeElement) ? document.activeElement.getAttribute('aria-label') || document.activeElement.title : null;
       pick.textContent = '';
-      (tab === 'detail' ? pickDetail() : tab === 'pdp' ? pickPdp() : pickTable()).forEach(function (x) { if (x) pick.appendChild(x); });
-      sub.textContent = tab === 'detail' ? P[0].brand + ' · ' + P[0].title + ' · pick what goes on one 16:9 slide'
-        : tab === 'pdp' ? 'Visual PDP comparison · ' + (S.v.mode === 'per' ? 'pick any images per product' : 'same slides across products') + ' · ' + S.prods.length + ' of ' + P.length + ' products'
-        : 'Comparison table' + (cfg.tab === 'claim' ? ' · from Claim Matrix (' + (m.formula ? 'Ingredients & Formula' : 'Claims') + ')' : '') + ' · ' + S.prods.length + ' of ' + P.length + ' products';
-      if (keep) { var again = Array.prototype.filter.call(pick.querySelectorAll('button'), function (b) { return (b.getAttribute('aria-label') || b.title) === keep; })[0]; if (again) again.focus(); }
+      var items = tab === 'detail' ? pickDetail() : tab === 'pdp' ? pickPdp() : pickTable();
+      items.forEach(function (x) { if (x) pick.appendChild(x); });
+      pick.appendChild(h('div', { class: 'xp-side-actions' }, go, cancelBtn));
+      sub.textContent = tab === 'detail' ? 'Product detail · ' + P[0].brand + ' · ' + P[0].title
+        : tab === 'pdp' ? 'Compare PDP · ' + (S.v.mode === 'per' ? 'pick per product' : 'same slide for all')
+        : (cfg.tab === 'claim' ? 'Claim Matrix' : 'Compare Description');
+      if (keep) { var again = Array.prototype.filter.call(pick.querySelectorAll('button,label'), function (b) { return (b.getAttribute('aria-label') || b.title) === keep; })[0]; if (again) again.focus(); }
       paintStage();
     }
 
@@ -602,11 +681,9 @@ var CWSlide = (function () {
     var closeBtn = h('button', { type: 'button', class: 'xp-x', 'aria-label': 'Close', onclick: close }, '×');
     var root = h('div', { class: 'xp-scrim', onclick: function (e) { if (e.target === root && !S.busy) close(); } },
       h('div', { class: 'xp-modal', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'xp-h' },
-        h('div', { class: 'xp-head' }, h('div', null, h('h2', { id: 'xp-h' }, 'Export PPT · build 1 slide'), sub), closeBtn),
+        h('div', { class: 'xp-head' }, h('div', { class: 'xp-head-t' }, h('h2', { id: 'xp-h' }, 'Export PPT · build 1 slide'), sub), closeBtn),
         h('div', { class: 'xp-body' }, pick,
-          h('div', { class: 'xp-right' }, h('div', { class: 'xp-lbl' }, 'Live preview · 1 slide · 16:9'), stage, est)),
-        h('div', { class: 'xp-foot' }, h('span', { class: 'xp-hint' }, 'Text is shortened to fit its space, so nothing overlaps.'),
-          h('div', { class: 'xp-btns' }, h('button', { type: 'button', class: 'btn', onclick: function () { if (!S.busy) close(); } }, 'Cancel'), go))));
+          h('div', { class: 'xp-right' }, stage, est))));
     var ro = new ResizeObserver(function () { paintStage(); });
     document.body.appendChild(root);
     ro.observe(stage);

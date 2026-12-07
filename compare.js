@@ -207,8 +207,14 @@
         rows.forEach(function (row) { var w = row.by[id]; if (w) claims[row.label] = w.w; });
         frows.forEach(function (row) { var w = row.by[id]; if (w) ingr[row.label] = w.fn || true; });
         if (r.slideTypes) slides.forEach(function (sl, i) { var t = r.slideTypes[PDP.imgKey(sl.url)]; if (TYPE_NAMES[t]) types[i] = TYPE_NAMES[t]; });
+        var skinFinish = [a.targetSkin, a.finish || a.texture].filter(Boolean).join(' / ');
         return { key: p.key, brand: r.brand || 'Brand not found', title: r.title, category: p.category, netto: r.netto ? (r.netto.text || String(r.netto)) : '—', price: pp.total, ppu: pp.ppu,
-          keyMessage: r.keyMessage || '', heroClaims: Dash.items(a.heroClaims).map(function (x) { return x.text; }), description: r.productDescription || '',
+          keyMessage: r.keyMessage || '', heroClaims: Dash.items(a.heroClaims).map(function (x) { return x.text; }),
+          rtb: Dash.items(a.rtb).map(function (x) { return x.text; }),
+          keyIngredients: Dash.items(a.keyIngredients).map(function (x) { return x.text; }),
+          howToUse: Dash.items(a.howToUse).map(function (x) { return x.text; }),
+          skinFinish: skinFinish,
+          description: r.productDescription || '',
           images: slides, types: types, claims: claims, ingredients: ingr };
       }),
       matrix: { claimsReady: ready, formula: state.mode === 'formula', pattern: pat,
