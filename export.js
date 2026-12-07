@@ -79,6 +79,7 @@ var CWSlide = (function () {
     var texts = [];
     if (sel.km) texts.push('km');
     if (sel.hc) texts.push('hc');
+    if (sel.sc) texts.push('sc');
     if (sel.rtb) texts.push('rtb');
     if (sel.ki) texts.push('ki');
     if (sel.htu) texts.push('htu');
@@ -103,11 +104,12 @@ var CWSlide = (function () {
     if (sel.km) need.km = Math.min(1.35, 0.38 + hFor(linesNeeded(p.keyMessage || '—', rw - 0.28, 13.5), 13.5));
     var listMap = {
       hc: { title: 'Hero claims', items: (p.heroClaims || []).filter(Boolean) },
+      sc: { title: 'Supporting claims', items: (p.supportingClaims || []).filter(Boolean) },
       rtb: { title: 'RTB', items: (p.rtb || []).filter(Boolean) },
       ki: { title: 'Key ingredients', items: (p.keyIngredients || []).filter(Boolean) },
       htu: { title: 'How to use', items: (p.howToUse || []).filter(Boolean) }
     };
-    ['hc', 'rtb', 'ki', 'htu'].forEach(function (key) {
+    ['hc', 'sc', 'rtb', 'ki', 'htu'].forEach(function (key) {
       if (sel[key]) {
         var cnt = Math.max(1, listMap[key].items.length);
         need[key] = Math.min(1.6, 0.26 + cnt * 0.24);
@@ -166,6 +168,7 @@ var CWSlide = (function () {
     if (sel.nettoPpu) rows.push({ id: 'np', h: 0.46, min: 0.42 });
     if (sel.keyMessage) rows.push({ id: 'km', h: 0.82, min: 0.44 });
     if (sel.heroClaims) rows.push({ id: 'hc', h: 0.82, min: 0.44 });
+    if (sel.supportingClaims) rows.push({ id: 'sc', h: 0.78, min: 0.42 });
     if (sel.rtb) rows.push({ id: 'rtb', h: 0.82, min: 0.44 });
     if (sel.keyIngredients) rows.push({ id: 'ki', h: 0.68, min: 0.40 });
     if (sel.howToUse) rows.push({ id: 'htu', h: 0.72, min: 0.40 });
@@ -205,6 +208,7 @@ var CWSlide = (function () {
       np: 'Netto · per ml/g',
       km: 'Key message',
       hc: 'Hero claims',
+      sc: 'Supporting claims',
       rtb: 'RTB',
       ki: 'Key ingredients',
       htu: 'How to use',
@@ -246,6 +250,9 @@ var CWSlide = (function () {
         } else if (r.id === 'hc') {
           var hcTxt = joinArr(p.heroClaims);
           T(b, { x: cx, y: y + 0.05, w: w, h: r.h - 0.09, t: fit(hcTxt || '—', w, r.h - 0.09, fs - 0.7), size: fs - 0.7, color: INK });
+        } else if (r.id === 'sc') {
+          var scTxt = joinArr(p.supportingClaims);
+          T(b, { x: cx, y: y + 0.05, w: w, h: r.h - 0.09, t: fit(scTxt || '—', w, r.h - 0.09, fs - 0.7), size: fs - 0.7, color: INK });
         } else if (r.id === 'rtb') {
           var rtbTxt = joinArr(p.rtb);
           T(b, { x: cx, y: y + 0.05, w: w, h: r.h - 0.09, t: fit(rtbTxt || '—', w, r.h - 0.09, fs - 0.7), size: fs - 0.7, color: INK });
@@ -420,12 +427,12 @@ var CWSlide = (function () {
     var keys = P.map(function (p) { return p.key; }), maxImg = Math.max.apply(null, P.map(function (p) { return p.images.length; }).concat([1]));
     var S = {
       d: tab === 'detail' ? { imgs: [0, 1].filter(function (i) { return i < P[0].images.length; }), cover: true, name: true, price: true, np: true,
-        km: !!P[0].keyMessage, hc: !!P[0].heroClaims.length, rtb: false, ki: false, htu: false, sf: false } : null,
+        km: !!P[0].keyMessage, hc: !!P[0].heroClaims.length, sc: false, rtb: false, ki: false, htu: false, sf: false } : null,
       prods: keys.slice(),
       v: { mode: 'same', slides: [1, 3, 5].filter(function (n) { return n <= maxImg; }), per: {}, title: 'Visual PDP comparison', label: true, price: false },
       c: cfg.tab === 'claim'
         ? { title: m.formula ? 'Ingredients & formula' : 'Claim matrix', cover: true, name: true, price: false, np: false, km: false, hc: false, rtb: false, ki: false, htu: false, sf: false, banner: 0, claims: !m.formula && !!m.claimsReady, words: false, ingr: !!m.formula, pattern: !!(m.pattern && m.pattern.length) }
-        : { title: 'Competitor comparison', cover: true, name: true, price: true, np: true, km: true, hc: false, rtb: false, ki: false, htu: false, sf: false, banner: 0, claims: false, words: false, ingr: false, pattern: false },
+        : { title: 'Competitor comparison', cover: true, name: true, price: true, np: true, km: true, hc: false, sc: false, rtb: false, ki: false, htu: false, sf: false, banner: 0, claims: false, words: false, ingr: false, pattern: false },
       fold: { prods: false, imgs: true, specs: true, texts: true, rows: true, matrix: true, pdpMode: true, pdpLabels: true },
       busy: false
     };
@@ -438,12 +445,12 @@ var CWSlide = (function () {
         var p = P[0], d = S.d;
         var chosenImgs = d.cover ? d.imgs.map(function (i) { return { ref: p.images[i].url }; }) : [];
         return CWSlide.detail({ brand: p.brand, title: p.title, category: p.category, netto: p.netto, price: p.price, ppu: p.ppu, shop: p.shop,
-            keyMessage: p.keyMessage, heroClaims: p.heroClaims || [], rtb: p.rtb || [], keyIngredients: p.keyIngredients || [], howToUse: p.howToUse || [], skinFinish: p.skinFinish || '' },
-          { images: chosenImgs, brandTitle: d.name, price: d.price, np: d.np, km: d.km, hc: d.hc, rtb: d.rtb, ki: d.ki, htu: d.htu, sf: d.sf });
+            keyMessage: p.keyMessage, heroClaims: p.heroClaims || [], supportingClaims: p.supportingClaims || [], rtb: p.rtb || [], keyIngredients: p.keyIngredients || [], howToUse: p.howToUse || [], skinFinish: p.skinFinish || '' },
+          { images: chosenImgs, brandTitle: d.name, price: d.price, np: d.np, km: d.km, hc: d.hc, sc: d.sc, rtb: d.rtb, ki: d.ki, htu: d.htu, sf: d.sf });
       }
       var L = list().map(function (p) {
         return { brand: p.brand, title: p.title, price: p.price, netto: p.netto, ppu: p.ppu, keyMessage: p.keyMessage,
-          heroClaims: p.heroClaims || [], rtb: p.rtb || [], keyIngredients: p.keyIngredients || [], howToUse: p.howToUse || [], skinFinish: p.skinFinish || '',
+          heroClaims: p.heroClaims || [], supportingClaims: p.supportingClaims || [], rtb: p.rtb || [], keyIngredients: p.keyIngredients || [], howToUse: p.howToUse || [], skinFinish: p.skinFinish || '',
           claims: p.claims, ingredients: p.ingredients, images: p.images.map(function (x) { return x.url; }) };
       });
       if (tab === 'pdp') {
@@ -452,7 +459,7 @@ var CWSlide = (function () {
       }
       var c = S.c;
       return CWSlide.compare(L, { title: c.title, cover: c.cover, name: c.name, price: c.price, nettoPpu: c.np, keyMessage: c.km,
-        heroClaims: c.hc, rtb: c.rtb, keyIngredients: c.ki, howToUse: c.htu, skinFinish: c.sf, bannerNo: c.banner,
+        heroClaims: c.hc, supportingClaims: c.sc, rtb: c.rtb, keyIngredients: c.ki, howToUse: c.htu, skinFinish: c.sf, bannerNo: c.banner,
         claims: c.claims, claimText: c.words, claimOrder: m.claimOrder, ingredients: c.ingr, ingOrder: m.ingOrder, pattern: c.pattern ? m.pattern : null });
     }
 
@@ -524,7 +531,7 @@ var CWSlide = (function () {
         ['cover', 'Cover image'], ['name', 'Brand & title'],
         ['price', 'Price'], ['np', 'Netto / ml'],
         ['km', 'Key message'], ['hc', 'Hero claims'],
-        ['rtb', 'RTB'], ['ki', 'Key ingredients'],
+        ['sc', 'Supporting claims'], ['rtb', 'RTB'], ['ki', 'Key ingredients'],
         ['htu', 'How to use'], ['sf', 'Skin / Finish']
       ];
       var colOn = colFields.filter(function (x) { return d[x[0]]; }).length;
@@ -604,7 +611,7 @@ var CWSlide = (function () {
         ['cover', 'Cover image'], ['name', 'Brand & title'],
         ['price', 'Price'], ['np', 'Netto / ml'],
         ['km', 'Key message'], ['hc', 'Hero claims'],
-        ['rtb', 'RTB'], ['ki', 'Key ingredients'],
+        ['sc', 'Supporting claims'], ['rtb', 'RTB'], ['ki', 'Key ingredients'],
         ['htu', 'How to use'], ['sf', 'Skin / Finish']
       ];
       var rowOn = rowFields.filter(function (x) { return c[x[0]]; }).length;

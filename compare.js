@@ -167,7 +167,9 @@
       ['Netto', function (r) { return r.netto ? r.netto.text : ''; }], ['Price', function (r) { return r.price ? PDP.rupiah(r.price) : ''; }],
       ['Price per ml/g', function (r) { var pp = Dash.price(r); return pp.perUnit === null ? '' : pp.ppu; }],
       ['Shades / Variants', function (r) { return listText((r.variants || []).map(function (v) { return { text: v }; })); }], ['Single key message', function (r) { return r.keyMessage || ''; }], ['Product description', function (r) { return r.productDescription || ''; }],
-      ['Hero claims', function (r) { return listText(ai(r) && ai(r).heroClaims); }], ['RTB', function (r) { return listText(ai(r) && ai(r).rtb); }],
+      ['Hero claims', function (r) { return listText(ai(r) && ai(r).heroClaims); }],
+      ['Supporting claims', function (r) { return listText(ai(r) && ai(r).supportingClaims); }],
+      ['RTB', function (r) { return listText(ai(r) && ai(r).rtb); }],
       ['Key ingredients', function (r) { return listText(ai(r) && ai(r).keyIngredients); }],
       ['Texture', function (r) { return ai(r) ? ai(r).texture || '' : ''; }], ['Finish', function (r) { return ai(r) ? ai(r).finish || '' : ''; }],
       ['Target skin type', function (r) { return ai(r) ? ai(r).targetSkin || '' : ''; }], ['How to use', function (r) { return listText(ai(r) && ai(r).howToUse, true); }],
@@ -210,6 +212,7 @@
         var skinFinish = [a.targetSkin, a.finish || a.texture].filter(Boolean).join(' / ');
         return { key: p.key, brand: r.brand || 'Brand not found', title: r.title, category: p.category, netto: r.netto ? (r.netto.text || String(r.netto)) : '—', price: pp.total, ppu: pp.ppu,
           keyMessage: r.keyMessage || '', heroClaims: Dash.items(a.heroClaims).map(function (x) { return x.text; }),
+          supportingClaims: Dash.items(a.supportingClaims).map(function (x) { return x.text; }),
           rtb: Dash.items(a.rtb).map(function (x) { return x.text; }),
           keyIngredients: Dash.items(a.keyIngredients).map(function (x) { return x.text; }),
           howToUse: Dash.items(a.howToUse).map(function (x) { return x.text; }),
@@ -427,6 +430,7 @@
       row('Single key message', function (r) { return r.keyMessage ? h('p', { style: 'margin:0;font-weight:600;line-height:1.45' }, r.keyMessage) : none(ai(r) ? 'Not found' : NOT_READ); }, true),
       row('Product description', function (r) { return r.productDescription ? h('p', { style: 'margin:0;line-height:1.5;white-space:pre-line' }, r.productDescription) : none(ai(r) ? 'Not captured yet' : NOT_READ); }, true),
       row('Hero claims', aiPick(function (a) { return bullets(a.heroClaims); }), true),
+      row('Supporting claims', aiPick(function (a) { return bullets(a.supportingClaims); }), true),
       row('RTB', aiPick(function (a) { return bullets(a.rtb); }), true),
       row('Key ingredients', aiPick(function (a) { return bullets(a.keyIngredients, 'ing'); }), true),
       row('Texture, finish & skin', aiPick(function (a) {

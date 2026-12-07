@@ -6,7 +6,7 @@
   var h = Dash.h;
   Dash.nav('settings');
   var app = document.getElementById('app');
-  var REL = '1.0.2';                                   // keep equal to manifest.json "version" (build_flat.sh checks it)
+  var REL = '1.1.0';                                   // keep equal to manifest.json "version" (build_flat.sh checks it)
   var FOLDER = 'civil-war-extension-v' + REL, ZIP = FOLDER + '.zip', ADDRESS = 'chrome://extensions';
   var info = null;                       // {version, size, date} of the zip on this website
 

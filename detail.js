@@ -42,7 +42,7 @@
       pdesc: r.productDescription || '',
       main: p.main || '',
       cat: p.latest.category || '',
-      claims: Dash.items(ai.heroClaims), rtb: Dash.items(ai.rtb), ing: Dash.items(ai.keyIngredients), how: Dash.items(ai.howToUse),
+      claims: Dash.items(ai.heroClaims), supClaims: Dash.items(ai.supportingClaims), rtb: Dash.items(ai.rtb), ing: Dash.items(ai.keyIngredients), how: Dash.items(ai.howToUse),
       texture: ai.texture || '', finish: ai.finish || '', skin: ai.targetSkin || '',
       shades: (r.variants || []).slice(),
       notes: p.notes || '',
@@ -62,10 +62,10 @@
     }
     var shades = [];
     draft.shades.forEach(function (s) { s = String(s).trim(); if (s && shades.indexOf(s) < 0) shades.push(s); });
-    var fields = { heroClaims: clean(draft.claims), rtb: clean(draft.rtb), keyIngredients: clean(draft.ing), howToUse: clean(draft.how),
+    var fields = { heroClaims: clean(draft.claims), supportingClaims: clean(draft.supClaims), rtb: clean(draft.rtb), keyIngredients: clean(draft.ing), howToUse: clean(draft.how),
       texture: draft.texture.trim(), finish: draft.finish.trim(), targetSkin: draft.skin.trim() };
     var removedNow = draft.removed || {};
-    var anyAi = fields.heroClaims.length || fields.rtb.length || fields.keyIngredients.length || fields.howToUse.length || fields.texture || fields.finish || fields.targetSkin;
+    var anyAi = fields.heroClaims.length || fields.supportingClaims.length || fields.rtb.length || fields.keyIngredients.length || fields.howToUse.length || fields.texture || fields.finish || fields.targetSkin;
     try {
       await Dash.updateLatest(key, function (rec) {
         // Product name and Brand (website edit, 1.0.1). An empty box keeps the old value; the full Shopee title (pageTitle) is untouched.
@@ -211,7 +211,7 @@
   // ---------- the page ----------
   // ---------- "Analyze with AI" on the website (needs extension 1.0.1+; the extension does the Gemini call with its saved key) ----------
   function hasAi(ai) {
-    return !!(ai && (Dash.items(ai.heroClaims).length || Dash.items(ai.rtb).length || Dash.items(ai.keyIngredients).length || Dash.items(ai.howToUse).length || ai.texture || ai.finish || ai.targetSkin));
+    return !!(ai && (Dash.items(ai.heroClaims).length || Dash.items(ai.supportingClaims).length || Dash.items(ai.rtb).length || Dash.items(ai.keyIngredients).length || Dash.items(ai.howToUse).length || ai.texture || ai.finish || ai.targetSkin));
   }
   async function analyzeOnWeb() {
     if (aiBusy || !product) return;
@@ -263,6 +263,7 @@
     text('Single key message', 'skm', a.singleKeyMessage);
     text('Product description', 'pdesc', a.productDescription);
     list('Hero claims', 'claims', a.heroClaims);
+    list('Supporting claims', 'supClaims', a.supportingClaims);
     list('RTB', 'rtb', a.rtb);
     list('How to use', 'how', a.howToUse);
     list('Key ingredients', 'ing', a.keyIngredients);
@@ -384,6 +385,7 @@
         key: key, brand: r.brand || 'Brand not found', title: r.title, category: (product.main ? product.main + ' › ' : '') + (product.category || ''),
         netto: r.netto ? (r.netto.text || String(r.netto)) : '—', price: pp.total, ppu: pp.ppu, shop: realShopName(r.shopName) || '—',
         keyMessage: r.keyMessage || '', heroClaims: Dash.items(a.heroClaims).map(function (x) { return x.text; }),
+        supportingClaims: Dash.items(a.supportingClaims).map(function (x) { return x.text; }),
         rtb: Dash.items(a.rtb).map(function (x) { return x.text; }),
         keyIngredients: Dash.items(a.keyIngredients).map(function (x) { return x.text; }),
         howToUse: Dash.items(a.howToUse).map(function (x) { return x.text; }),
@@ -460,6 +462,7 @@
 
     var left = h('div', { style: 'flex:1.15 1 560px' }, skm, pdesc,
       section('Hero claims', true, readList(Dash.items(ai && ai.heroClaims), 'bullets', ai ? 'Not found' : NOT_READ), editing ? editList(d.claims, 'bullets', 'Hero claim') : null),
+      section('Supporting claims', true, readList(Dash.items(ai && ai.supportingClaims), 'bullets', ai ? 'Not found' : NOT_READ), editing ? editList(d.supClaims, 'bullets', 'Supporting claim') : null),
       section('RTB (reason to believe)', true, readList(Dash.items(ai && ai.rtb), 'bullets', ai ? 'Not found' : NOT_READ), editing ? editList(d.rtb, 'bullets', 'Reason to believe') : null),
       section('How to use', true, readList(Dash.items(ai && ai.howToUse), 'steps', ai ? 'Not found' : NOT_READ), editing ? editList(d.how, 'steps', 'Step') : null));
 
